@@ -184,7 +184,8 @@
   const gear = '<button class="iconbtn" data-act="settings" aria-label="Réglages"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>';
   const logo = '<div class="logo"><img src="icon-192.png" alt="" width="76" height="76"></div>';
   const chipStyle = (k) => 'background:' + CATS[k].c + ';color:' + CATS[k].t + (CATS[k].w ? ';box-shadow:inset 0 0 0 1px #9CA3AF' : '');
-  function legend() {
+  function legend() { return '<div style="padding:4px 12px 0"><button data-act="legend" class="link">' + (S.leg ? 'Masquer la légende ▴' : 'Légende ▾') + '</button></div>' + (S.leg ? legendBody() : ''); }
+  function legendBody() {
     const ks = Object.keys(CATS).filter((k) => !isPerm(k) || permsOn().includes(k));
     return '<div class="legend">' + ks.map((k) => '<div class="lg"><div class="lgb" style="' + chipStyle(k) + '">' + esc(CATS[k].s) + '</div>' + esc(CATS[k].n.replace('Repos physiologique compensatoire', 'Rep. physio. comp.').replace('Repos récupérateur', 'Rep. récup.').replace('Repos hebdomadaire', 'Repos').replace('Congé / permission', 'Congé/perm.')) + '</div>').join('') +
       '<div class="lg"><div class="lgb" style="background:#fff;color:#111;box-shadow:inset 0 0 0 1px #9CA3AF">RDV</div>Rendez-vous</div><div class="lg"><div class="lgb" style="background:#fff;color:#111;box-shadow:inset 0 0 0 1px #9CA3AF">AC</div>Activité</div></div>';
@@ -227,8 +228,7 @@
         rows += '<button class="yc' + (code ? ' cat' : we ? ' we' : '') + (iso === todayIso ? ' sel' : '') + (code && CATS[code].s.length > 1 ? ' long' : '') + '" style="' + cellStyle(code) + '" data-act="goDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + (code ? ', ' + CATS[code].n : '') + (h ? ', ' + esc(h.nom) : '') + '">' + (code ? CATS[code].s : labelOf(iso, 1).replace('RDV AC', '•').replace('RDV', 'R').replace('AC', 'a')) + (h ? '<i class="dot' + (h.legal ? '' : ' loc') + '"></i>' : '') + '</button>';
       }
     }
-    return '<div class="top"><div class="title">' + y + '</div>' + pill() + '<div style="display:flex;align-items:center;gap:2px">' +
-      '<button class="iconbtn" data-act="yPrev" aria-label="Année précédente">‹</button><button class="iconbtn" data-act="yNext" aria-label="Année suivante">›</button>' + gear + '</div></div>' +
+    return hd(esc(S.territoire), 'Année ' + accy(y), '<button class="iconbtn" data-act="yPrev" aria-label="Année précédente">‹</button><button class="iconbtn" data-act="yNext" aria-label="Année suivante">›</button>' + gear) +
       legend() + '<div class="sub" style="padding-bottom:6px">Touche un jour pour ouvrir son détail. Point plein : jour férié. Point creux : usage local.</div>' +
       '<div class="yscroll"><div class="ygrid">' + head + rows + '</div></div>';
   }
@@ -249,7 +249,7 @@
   }
   function soldesCard(y) {
     const c = cfg(), sp = AG.soldePerm(c, congeSet(), y), cl = cfcLeft(), row = (l, v, b) => '<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0"><span style="color:var(--muted)">' + l + '</span><span style="' + (b ? 'font-weight:700' : '') + '">' + v + '</span></div>';
-    if (!sp && !cl) return '<div class="sec"><div class="card" style="padding:12px 14px;font-size:13px;color:var(--muted)">Pour suivre tes jours de permission restants et tes CFC, renseigne tes soldes dans Réglages.</div></div>';
+    if (!sp && !cl) return '<div class="sec"><div class="card" style="padding:12px 14px;font-size:13px;color:var(--muted)">Pour suivre tes jours de permission restants et tes CFC, renseigne tes soldes dans Réglages.<br><button class="btn pri" style="margin-top:10px" data-act="settings">Ouvrir les Réglages</button></div></div>';
     const tot = sp ? (sp.base ? sp.report : sp.report + sp.droits) : 0, pc = tot > 0 ? Math.max(0, Math.min(100, Math.round(sp.reste / tot * 100))) : 0;
     return '<div class="sec"><div class="card" style="padding:16px 18px">' +
       (sp ? '<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="lab" style="margin:0">PERMISSIONS RESTANTES</span><span style="font-size:12px;color:var(--muted)">sur ' + tot + ' jours</span></div><div style="font-size:42px;font-weight:700;line-height:1.1;margin-top:2px">' + sp.reste + ' <span style="font-size:15px;color:var(--muted);font-weight:500">jours</span></div><div class="track"><div style="width:' + pc + '%"></div></div><div style="font-weight:600;font-size:13px;margin:12px 0 2px">Détail ' + y + '</div>' + row(sp.base ? 'Solde saisi le ' + dFr(c.sd) : 'Report de ' + (y - 1), sp.report) + (sp.base ? '' : row('Droits de l\'année', '+ ' + sp.droits)) + row(sp.base ? 'Pris depuis (décomptés)' : 'Pris dans l\'année', '− ' + sp.pris) + row('Reste fin ' + y + ' (reporté sur ' + (y + 1) + ')', sp.reste, 1) : '') +
@@ -283,7 +283,7 @@
     for (let i = 0; i < first; i++) arr.push('<div></div>');
     for (let d = 1; d <= n; d++) {
       const iso = AG.iso(y, m, d), code = statutOf(iso), h = hol[iso], we = AG.dow(y, m, d) >= 5;
-      const cell = '<button class="mc' + (code ? ' cat' : we ? ' we' : '') + (iso === S.date ? ' sel' : '') + '" style="' + cellStyle(code) + '" data-act="pickDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + '"><b>' + d + '</b><span class="' + (labelOf(iso).length > 4 ? 'lbl' : '') + '">' + esc(labelOf(iso)) + '</span>' +
+      const cell = '<button class="mc' + (code ? ' cat' : we ? ' we' : '') + (iso === S.date ? ' sel' : '') + (iso === todayIso ? ' today' : '') + '" style="' + cellStyle(code) + '" data-act="pickDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + '"><b>' + d + '</b><span class="' + (labelOf(iso).length > 4 ? 'lbl' : '') + '">' + esc(labelOf(iso)) + '</span>' +
         (h ? '<i class="dot' + (h.legal ? '' : ' loc') + '"></i>' : '') + '</button>';
       arr.push(cell);
     }
@@ -345,8 +345,7 @@
         (sub ? '<div>' + esc(sub) + '</div>' : (e.kind === 'rdv' && e.detail ? '<div>' + esc(e.detail) + '</div>' : '')) + '</div>' + (e.kind === 'rdv' ? '<span class="tag">RDV</span>' : '') + '</button>';
     }).join('');
     const note = S.entries.get('no-' + date); const noteTxt = note && !note.del ? note.detail : '';
-    return '<div class="top" style="padding-bottom:0"><button data-act="backMonth" style="height:44px;font-size:14px;font-weight:600;color:#8FB0FF">‹ ' + MOIS[m - 1] + ' ' + y + '</button><div style="display:flex;align-items:center;gap:2px">' + pill() + gear + '</div></div>' +
-      '<div class="sec" style="padding-top:0"><div class="title">' + fmtLong(date) + '</div><div style="font-size:12px;color:var(--muted)">Semaine ' + isoWeek(y, m, d) + '</div></div>' +
+    return hd('<button data-act="backMonth" class="eb">‹ ' + MOIS[m - 1] + ' ' + y + '</button> · Semaine ' + isoWeek(y, m, d), fmtLong(date).replace(/^./, (c) => c.toUpperCase()), gear) +
       (hh ? '<div class="banner">Jour férié : ' + esc(hh.nom) + '</div>' : '') +
       '<div class="sec"><div class="lab">STATUT DU JOUR</div>' + statusUI(date) + '</div>' +
       '<div class="sec"><div class="lab">ACTIVITÉ ET RENDEZ-VOUS</div>' + items + '<div class="sp"></div>' +
@@ -491,12 +490,20 @@
     if (el.dataset && el.dataset.h) { const e = statutEntry(S.date); if (e) { const n = Object.assign({}, e); n[el.dataset.h] = el.value; await saveEntry(n); S.keepScroll = true; render(); } }
     if (a === 'perWe' && S.per) { S.per.skipWe = el.checked; S.keepScroll = true; render(); }
   });
+  let tx = 0, ty = 0;
+  app.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  app.addEventListener('touchend', (e) => {
+    if (S.view !== 'mois' || S.phase !== 'app' || e.target.closest('input,textarea,select,.permbox')) return;
+    const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { S.monSel = false; S.m += dx < 0 ? 1 : -1; if (S.m > 12) { S.m = 1; S.y++; } if (S.m < 1) { S.m = 12; S.y--; } render(); }
+  }, { passive: true });
   app.addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT' || b.tagName === 'INPUT') return;
     const a = b.dataset.act; S.keepScroll = false;
     try {
       if (a === 'tab') { S.monSel = false; S.view = b.dataset.v; if (S.view === 'annee') S.y = +S.date.slice(0, 4); if (S.view === 'compteurs') S.cy = +S.date.slice(0, 4); render(); }
       else if (a === 'settings') { S.view = 'settings'; S.err = ''; render(); }
+      else if (a === 'legend') { S.leg = !S.leg; S.keepScroll = true; render(); }
       else if (a === 'closeSettings') { S.view = 'mois'; render(); }
       else if (a === 'cPrev') { S.cy--; render(); } else if (a === 'cNext') { S.cy++; render(); }
       else if (a === 'yPrev') { S.y--; render(); } else if (a === 'yNext') { S.y++; render(); }

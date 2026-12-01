@@ -68,7 +68,7 @@ textarea.inp { height:84px; padding:10px 12px; resize:none; }
 .yscroll { overflow:auto; padding:0 8px 8px 8px; }
 .ygrid { display:grid; grid-template-columns:34px repeat(31, minmax(21px, 1fr)); gap:2px; width:100%; min-width:760px; align-items:center; }
 .yh { font-size:9px; text-align:center; color:var(--muted); height:18px; }
-.ym { font-size:10px; font-weight:700; color:#374151; position:sticky; left:0; background:var(--bg); z-index:2; height:28px; display:flex; align-items:center; }
+.ym { font-size:10px; font-weight:700; color:var(--muted); position:sticky; left:0; background:var(--bg); z-index:2; height:28px; display:flex; align-items:center; }
 .yc { position:relative; height:28px; border-radius:4px; font-size:10px; font-weight:700; background:#fff; box-shadow:inset 0 0 0 1px var(--line); display:flex; align-items:center; justify-content:center; padding:0; }
 .yc.we { background:#E5E7EB; box-shadow:none; } .yc.sel { box-shadow:0 0 0 2px #111827; } .yc.none { visibility:hidden; }
 .yc .dot { top:2px; right:2px; width:5px; height:5px; }
@@ -148,6 +148,15 @@ select, textarea { background:var(--card); color:var(--ink); }
 .evc { flex:1; min-width:0; border-radius:18px; padding:11px 14px; } .evh { font-size:15px; font-weight:700; } .evs { font-size:12px; opacity:.88; margin-top:2px; }
 .tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; padding-top:10px; } .tile { background:var(--card); border-radius:20px; box-shadow:inset 0 0 0 1px var(--line); padding:12px; } .tn { font-size:28px; font-weight:700; line-height:1.1; } .tl2 { font-size:11px; color:var(--muted); margin-top:3px; }
 .track { height:10px; border-radius:6px; background:#2C2C2E; margin-top:12px; overflow:hidden; } .track div { height:100%; border-radius:6px; background:var(--blue); }
+
+@font-face { font-family:"DM Sans"; src:url(dmsans.woff) format("woff"); font-weight:100 1000; font-display:swap; }
+html, body, button, input, textarea, select { font-family:"DM Sans", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; }
+.main { padding-bottom:28px; -webkit-mask-image:linear-gradient(#000 calc(100% - 26px), transparent); mask-image:linear-gradient(#000 calc(100% - 26px), transparent); }
+body::before { content:''; position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); background:#111; z-index:60; }
+#app::before { position:relative; z-index:61; }
+.eb { color:#8FB0FF; font-weight:700; min-height:36px; padding:0 8px 0 0; letter-spacing:.04em; text-transform:uppercase; font-size:12px; }
+.calcard .mc.today, .yc.today { box-shadow:inset 0 0 0 2px #F5F5F5; } .calcard .mc.sel.today { box-shadow:0 0 0 2px var(--card), 0 0 0 4px var(--blue); }
+.legtoggle { padding:0; }
 </style>
 </head>
 <body>
