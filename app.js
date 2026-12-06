@@ -13,6 +13,7 @@
     PAM: { c: '#1D4ED8', t: '#FF3B30', l: 'PAM', s: 'PAM', n: 'Permanence PAM' }, A: { c: '#FFFFFF', t: '#111111', l: 'Accueil', s: 'A', n: 'Accueil', w: 1 },
     OPJ: { c: '#166534', t: '#fff', l: 'OPJ', s: 'OPJ', n: 'Permanence OPJ' }, PERM: { c: '#166534', t: '#fff', l: 'Perm', s: 'Perm', n: 'Permanence' }
   };
+  const CATS_DEF = JSON.parse(JSON.stringify(CATS)); // couleurs d'origine, validées par Corentin
   const PERM_TYPES = ['PAM', 'A', 'OPJ', 'PERM'];
   const PERM_DEF = ['PAM', 'A', 'OPJ'];
   const PRESETS = { PAM: [['7h–19h', '07:00', '19:00'], ['19h–3h', '19:00', '03:00']], A: [['Matin 7h–13h', '07:00', '13:00'], ['Après-midi 13h–19h', '13:00', '19:00']], OPJ: [], PERM: [] };
@@ -29,8 +30,20 @@
   const S = {
     phase: 'boot', view: 'mois', dk: null, meta: null, rows: new Map(), pending: new Set(), entries: new Map(),
     y: now.getFullYear(), m: now.getMonth() + 1, date: todayIso, territoire: 'Guyane', local: true,
-    cy: now.getFullYear(), perms: PERM_DEF.slice(), permOpen: '', sync: 'idle', syncInfo: '', form: null, toast: '', err: '', busy: false, confirmDel: false, metaDirty: false, tmp: {}
+    cy: now.getFullYear(), perms: PERM_DEF.slice(), permOpen: '', sync: 'idle', syncInfo: '', form: null, toast: '', err: '', busy: false, confirmDel: false, metaDirty: false, tmp: {}, mmode: 'plein', monSel: false, sheetAnim: false, stOpen: '', cTab: 'cpt', colors: {}
   };
+
+  /* Couleurs personnalisées des statuts : préférence d'affichage gardée sur le téléphone (jamais dans le Sheet).
+     Seul le fond se choisit ; le texte passe en noir ou blanc selon le contraste. Codes et significations inchangés. */
+  const lum = (hex) => { const n = parseInt(hex.slice(1), 16), f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
+  function applyColors(map) {
+    S.colors = {};
+    Object.keys(CATS).forEach((k) => {
+      const d = CATS_DEF[k], v = map && /^#[0-9a-fA-F]{6}$/.test(map[k] || '') ? map[k].toUpperCase() : '';
+      if (v && v !== d.c.toUpperCase()) { const L = lum(v); S.colors[k] = v; CATS[k].c = v; CATS[k].t = L > 0.25 ? '#111111' : '#FFFFFF'; if (L > 0.85) CATS[k].w = 1; else delete CATS[k].w; }
+      else { CATS[k].c = d.c; CATS[k].t = d.t; if (d.w) CATS[k].w = 1; else delete CATS[k].w; }
+    });
+  }
 
   /* ---------- Stockage local (IndexedDB) ---------- */
   let DB;
@@ -153,7 +166,7 @@
   /* ---------- Verrouillage ---------- */
   let lockTimer;
   function touch() { clearTimeout(lockTimer); if (S.dk) lockTimer = setTimeout(lock, LOCK_MS); }
-  function lock() { S.dk = null; S.entries = new Map(); S.form = null; S.per = null; S.view = 'mois'; S.phase = 'unlock'; S.err = ''; render(); }
+  function lock() { S.dk = null; S.entries = new Map(); S.form = null; S.per = null; S.monSel = false; S.stOpen = ''; S.view = 'mois'; S.phase = 'unlock'; S.err = ''; render(); }
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) hiddenAt = Date.now();
@@ -185,9 +198,10 @@
   const logo = '<div class="logo"><img src="icon-192.png" alt="" width="76" height="76"></div>';
   const chipStyle = (k) => 'background:' + CATS[k].c + ';color:' + CATS[k].t + (CATS[k].w ? ';box-shadow:inset 0 0 0 1px #9CA3AF' : '');
   function legend() { return '<div style="padding:4px 12px 0"><button data-act="legend" class="link">' + (S.leg ? 'Masquer la légende ▴' : 'Légende ▾') + '</button></div>' + (S.leg ? legendBody() : ''); }
+  const shortN = (k) => CATS[k].n.replace('Repos physiologique compensatoire', 'Rep. physio. comp.').replace('Repos récupérateur', 'Rep. récup.').replace('Repos hebdomadaire', 'Repos').replace('Congé / permission', 'Congé/perm.');
   function legendBody() {
     const ks = Object.keys(CATS).filter((k) => !isPerm(k) || permsOn().includes(k));
-    return '<div class="legend">' + ks.map((k) => '<div class="lg"><div class="lgb" style="' + chipStyle(k) + '">' + esc(CATS[k].s) + '</div>' + esc(CATS[k].n.replace('Repos physiologique compensatoire', 'Rep. physio. comp.').replace('Repos récupérateur', 'Rep. récup.').replace('Repos hebdomadaire', 'Repos').replace('Congé / permission', 'Congé/perm.')) + '</div>').join('') +
+    return '<div class="legend">' + ks.map((k) => '<div class="lg"><div class="lgb" style="' + chipStyle(k) + '">' + esc(CATS[k].s) + '</div>' + esc(shortN(k)) + '</div>').join('') +
       '<div class="lg"><div class="lgb" style="background:#fff;color:#111;box-shadow:inset 0 0 0 1px #9CA3AF">RDV</div>Rendez-vous</div><div class="lg"><div class="lgb" style="background:#fff;color:#111;box-shadow:inset 0 0 0 1px #9CA3AF">AC</div>Activité</div></div>';
   }
   const hd = (sub, title, btns) => '<div class="hd"><div class="hd1"><span class="eyebrow">' + sub + '</span>' + pill() + '</div><div class="hd2"><div class="title">' + title + '</div><div class="hbtn">' + btns + '</div></div></div>';
@@ -195,6 +209,9 @@
   const evc = (t, title, sub, bg, fg) => '<div class="ev"><div class="evt">' + t + '</div><div class="evc" style="background:' + bg + ';color:' + fg + '"><div class="evh">' + title + '</div>' + (sub ? '<div class="evs">' + sub + '</div>' : '') + '</div></div>';
   const fmtLong = (iso) => { const [y, m, d] = iso.split('-').map(Number); return JOURS[AG.dow(y, m, d)] + ' ' + d + ' ' + MOIS[m - 1].toLowerCase(); };
 
+  /* Photo d'accueil par territoire (dossier accueil/). Elle n'apparaît que sur l'écran de déverrouillage.
+     Si le fichier manque ou ne peut pas être chargé hors réseau, le drapeau tricolore reprend sa place. */
+  const PHOTOS = { 'Guyane': 'guyane', 'Guadeloupe': 'guadeloupe', 'Martinique': 'martinique', 'La Réunion': 'reunion', 'Mayotte': 'mayotte', 'Saint-Martin': 'saint-martin', 'Saint-Barthélemy': 'saint-barthelemy', 'Saint-Pierre-et-Miquelon': 'saint-pierre-et-miquelon', 'Polynésie française': 'polynesie', 'Wallis-et-Futuna': 'wallis-et-futuna', 'Nouvelle-Calédonie': 'nouvelle-caledonie', 'Métropole': 'metropole' };
   function viewLock() {
     const ph = S.phase, err = '<div class="err">' + esc(S.err) + '</div>';
     if (ph === 'boot') return '<div class="center">' + logo + '<h1>Agenda</h1><p>Chargement…</p></div>';
@@ -209,8 +226,10 @@
     if (ph === 'reset') return '<div class="center">' + logo + '<h1>Mot de passe oublié</h1><p>Entre ton code de récupération puis choisis un nouveau mot de passe.</p>' +
       '<input class="inp" id="rc" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off"><input class="inp" id="pw1" type="password" autocomplete="new-password" placeholder="Nouveau mot de passe">' + err +
       '<button class="btn pri" data-act="reset">Valider</button><button class="link" data-act="toUnlock">Retour</button></div>';
-    return '<div class="lock"><div class="hero"><div class="flag"><i></i><i></i><i></i></div><div class="shade"></div><div class="brand"><img src="icon-192.png" alt="" width="96" height="96"><h1>Agenda</h1><p>Gendarmerie · Guyane</p></div></div>' +
-      '<div class="sheet"><input class="inp" id="pw" type="password" autocomplete="current-password" placeholder="Mot de passe">' + err +
+    const photo = PHOTOS[S.territoire];
+    return '<div class="lock"><div class="hero' + (photo ? ' hasph' : '') + '"><div class="flag"><i></i><i></i><i></i></div>' + (photo ? '<img class="photo" src="accueil/' + photo + '.jpg" alt="" decoding="async" onerror="this.parentNode.classList.add(\'nophoto\');this.remove()">' : '') + '<div class="shade"></div><div class="brand"><img src="icon-192.png" alt="" width="96" height="96"><h1>Agenda</h1><p>Gendarmerie · ' + esc(S.territoire) + '</p></div></div>' +
+      '<div class="sheet"><div class="field lterr"><label for="lterr">Territoire</label><select class="inp" id="lterr" data-act="terr">' + AG.TERRITOIRES.map((t) => '<option' + (t === S.territoire ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>' +
+      '<input class="inp" id="pw" type="password" autocomplete="current-password" placeholder="Mot de passe">' + err +
       '<button class="btn pri" data-act="unlock">Déverrouiller</button><button class="link" data-act="toReset">Mot de passe oublié ?</button>' +
       '<p class="note">Se reverrouille après 5 minutes d\'inactivité.</p>' + (S.pending.size ? '<div>' + pill() + '</div>' : '') + '</div></div>';
   }
@@ -218,19 +237,22 @@
   function cellStyle(code) { return code ? 'background:' + CATS[code].c + ';color:' + CATS[code].t + ';' : ''; }
 
   function viewYear() {
-    const y = S.y, hol = holidays(y); let rows = '';
-    let head = '<div></div>'; for (let d = 1; d <= 31; d++) head += '<div class="yh">' + d + '</div>';
+    const y = S.y, hol = holidays(y), dis = S.mmode === 'discret', { cnt } = stats(y); let rows = ''; // cnt : mêmes chiffres que l'écran Compteurs
+    // Douze blocs, un par mois : chaque bloc est un petit calendrier (lundi à dimanche) qui tient dans la largeur du téléphone.
     for (let m = 1; m <= 12; m++) {
-      rows += '<div class="ym">' + MOIS3[m - 1] + '</div>';
-      for (let d = 1; d <= 31; d++) {
-        if (d > AG.daysIn(y, m)) { rows += '<div class="yc none"></div>'; continue; }
+      let cells = ''; const first = AG.dow(y, m, 1), n = AG.daysIn(y, m);
+      for (let i = 0; i < first; i++) cells += '<div class="yc none"></div>';
+      for (let d = 1; d <= n; d++) {
         const iso = AG.iso(y, m, d), code = statutOf(iso), h = hol[iso], we = AG.dow(y, m, d) >= 5;
-        rows += '<button class="yc' + (code ? ' cat' : we ? ' we' : '') + (iso === todayIso ? ' sel' : '') + (code && CATS[code].s.length > 1 ? ' long' : '') + '" style="' + cellStyle(code) + '" data-act="goDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + (code ? ', ' + CATS[code].n : '') + (h ? ', ' + esc(h.nom) : '') + '">' + (code ? CATS[code].s : labelOf(iso, 1).replace('RDV AC', '•').replace('RDV', 'R').replace('AC', 'a')) + (h ? '<i class="dot' + (h.legal ? '' : ' loc') + '"></i>' : '') + '</button>';
+        const mark = code ? '' : labelOf(iso, 1).replace('RDV AC', '•').replace('RDV', 'R').replace('AC', 'a');
+        cells += '<button class="yc' + (code ? (dis ? ' dis' + (we ? ' we' : '') : ' cat') : we ? ' we' : '') + (iso === todayIso ? ' sel' : '') + (code && CATS[code].s.length > 1 ? ' long' : '') + (!code && !mark ? ' num' : '') + '" style="' + (dis ? '' : cellStyle(code)) + '" data-act="goDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + (code ? ', ' + CATS[code].n : '') + (h ? ', ' + esc(h.nom) : '') + '">' + (code ? CATS[code].s : (mark || d)) + (h ? '<i class="dot' + (h.legal ? '' : ' loc') + '"></i>' : '') + (dis && code ? '<u class="yb" style="background:' + CATS[code].c + '"></u>' : '') + '</button>';
       }
+      rows += '<div class="ymc" data-m="' + m + '"><button class="ymt" data-act="goMonth" data-m="' + m + '" aria-label="Ouvrir ' + MOIS[m - 1] + ' ' + y + '">' + MOIS[m - 1] + '<span aria-hidden="true">›</span></button><div class="ywk">' + 'LMMJVSD'.split('').map((x) => '<div>' + x + '</div>').join('') + '</div><div class="ymg">' + cells + '</div></div>';
     }
     return hd(esc(S.territoire), 'Année ' + accy(y), '<button class="iconbtn" data-act="yPrev" aria-label="Année précédente">‹</button><button class="iconbtn" data-act="yNext" aria-label="Année suivante">›</button>' + gear) +
-      legend() + '<div class="sub" style="padding-bottom:6px">Touche un jour pour ouvrir son détail. Point plein : jour férié. Point creux : usage local.</div>' +
-      '<div class="yscroll"><div class="ygrid">' + head + rows + '</div></div>';
+      '<div class="ytiles">' + GROUPS.map((g) => '<div class="yt" title="' + g[2].map((k) => CATS[k].s).join(', ') + '"><i style="background:' + g[3] + '"></i><div><b>' + g[2].reduce((t, k) => t + cnt[k], 0) + ' j</b><span>' + g[1] + '</span></div></div>').join('') + '</div>' +
+      legend() + '<div class="sub" style="padding-bottom:6px">Touche un jour pour ouvrir son détail, ou le nom d\'un mois pour l\'ouvrir. Point plein : jour férié. Point creux : usage local.</div>' +
+      '<div class="ygrid2">' + rows + '</div>';
   }
 
   const isLegalHol = (iso) => { const h = holidays(+iso.slice(0, 4))[iso]; return !!(h && h.legal); };
@@ -252,8 +274,33 @@
     if (!sp && !cl) return '<div class="sec"><div class="card" style="padding:12px 14px;font-size:13px;color:var(--muted)">Pour suivre tes jours de permission restants et tes CFC, renseigne tes soldes dans Réglages.<br><button class="btn pri" style="margin-top:10px" data-act="settings">Ouvrir les Réglages</button></div></div>';
     const tot = sp ? (sp.base ? sp.report : sp.report + sp.droits) : 0, pc = tot > 0 ? Math.max(0, Math.min(100, Math.round(sp.reste / tot * 100))) : 0;
     return '<div class="sec"><div class="card" style="padding:16px 18px">' +
-      (sp ? '<div style="display:flex;justify-content:space-between;align-items:baseline"><span class="lab" style="margin:0">PERMISSIONS RESTANTES</span><span style="font-size:12px;color:var(--muted)">sur ' + tot + ' jours</span></div><div style="font-size:42px;font-weight:700;line-height:1.1;margin-top:2px">' + sp.reste + ' <span style="font-size:15px;color:var(--muted);font-weight:500">jours</span></div><div class="track"><div style="width:' + pc + '%"></div></div><div style="font-weight:600;font-size:13px;margin:12px 0 2px">Détail ' + y + '</div>' + row(sp.base ? 'Solde saisi le ' + dFr(c.sd) : 'Report de ' + (y - 1), sp.report) + (sp.base ? '' : row('Droits de l\'année', '+ ' + sp.droits)) + row(sp.base ? 'Pris depuis (décomptés)' : 'Pris dans l\'année', '− ' + sp.pris) + row('Reste fin ' + y + ' (reporté sur ' + (y + 1) + ')', sp.reste, 1) : '') +
+      (sp ? '<div class="ringrow"><div class="ringinfo"><span class="lab" style="margin:0;display:block">PERMISSIONS RESTANTES</span><span style="font-size:12px;color:var(--muted)">sur ' + tot + ' jours</span></div><svg class="ring" viewBox="0 0 100 100" role="img" aria-label="' + sp.reste + ' jours de permission restants sur ' + tot + '"><circle class="rbg" cx="50" cy="50" r="42"/>' + (pc > 0 ? '<circle class="rfg" cx="50" cy="50" r="42" transform="rotate(-90 50 50)" stroke-dasharray="' + (RING_C * pc / 100).toFixed(1) + ' ' + RING_C.toFixed(1) + '"/>' : '') + '<text class="rn" x="50" y="54" font-size="' + (String(sp.reste).length > 4 ? 19 : 26) + '">' + sp.reste + '</text><text class="rl" x="50" y="69">jours</text></svg></div><div style="font-weight:600;font-size:13px;margin:12px 0 2px">Détail ' + y + '</div>' + row(sp.base ? 'Solde saisi le ' + dFr(c.sd) : 'Report de ' + (y - 1), sp.report) + (sp.base ? '' : row('Droits de l\'année', '+ ' + sp.droits)) + row(sp.base ? 'Pris depuis (décomptés)' : 'Pris dans l\'année', '− ' + sp.pris) + row('Reste fin ' + y + ' (reporté sur ' + (y + 1) + ')', sp.reste, 1) : '') +
       (cl ? '<div style="font-weight:600;font-size:13px;margin:8px 0 2px">CFC</div>' + row('Solde saisi le ' + dFr(c.cd), cl.base) + row('Pris (via RR)', '− ' + cl.pris) + row('Restants', cl.reste, 1) : '') + '</div></div>';
+  }
+  /* ---------- Statistiques (onglet des Compteurs) : mêmes données que stats(y), présentées en graphiques ---------- */
+  const RING_C = 2 * Math.PI * 42;
+  const statCol = (k) => CATS[k].w ? '#6B7280' : CATS[k].c === '#BFDBFE' ? '#60A5FA' : CATS[k].c;
+  const GROUPS = [['repos', 'Repos', ['R', 'RR', 'RPC'], '#16A34A'], ['pce', 'Permanences', ['PAM', 'A', 'OPJ', 'PERM'], '#4F7DFF'], ['perm', 'Permission', ['C'], '#DC2626'], ['form', 'Formation', ['F'], '#BFDBFE']];
+  /* Par mois : même règle de comptage que stats(y) (statuts saisis ; permission = jours décomptés). */
+  function monthStats(y) {
+    const pre = String(y) + '-', ms = Array.from({ length: 12 }, () => ({ repos: 0, pce: 0, perm: 0, form: 0 })), gOf = {};
+    GROUPS.forEach((g) => g[2].forEach((k) => { gOf[k] = g[0]; }));
+    S.entries.forEach((e) => { if (e.kind === 'statut' && !e.del) { const c = e.statut === 'P' ? 'PERM' : e.statut; if (c === 'C' || !gOf[c]) return; if (e.date.startsWith(pre)) ms[+e.date.slice(5, 7) - 1][gOf[c]]++; } });
+    congeSet().forEach((iso) => { if (iso.startsWith(pre)) ms[+iso.slice(5, 7) - 1].perm++; });
+    return ms;
+  }
+  function statsBody(y, cnt) {
+    const order = ['R', 'PAM', 'RR', 'C', 'OPJ', 'F', 'PERM', 'RPC', 'A'].filter((k) => cnt[k] > 0), total = order.reduce((t, k) => t + cnt[k], 0);
+    if (!total) return '<div class="sec"><div class="card" style="padding:14px 16px;font-size:13px;color:var(--muted)">Aucun statut saisi en ' + y + '. Les graphiques apparaîtront dès les premières saisies.</div></div>';
+    const C0 = 2 * Math.PI * 40, gap = order.length > 1 ? 2 : 0; let off = 0;
+    const segs = order.map((k) => { const len = cnt[k] / total * C0, s = '<circle cx="60" cy="60" r="40" fill="none" stroke="' + statCol(k) + '" stroke-width="16" stroke-dasharray="' + Math.max(0.5, len - gap).toFixed(2) + ' ' + C0.toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 60 60)"/>'; off += len; return s; }).join('');
+    const leg = order.map((k) => '<div class="dl"><i style="background:' + statCol(k) + '"></i><span>' + esc(CATS[k].s + ' · ' + shortN(k)) + '</span><b>' + cnt[k] + ' j</b><em>' + Math.round(cnt[k] / total * 100) + ' %</em></div>').join('');
+    const ms = monthStats(y), tots = ms.map((o) => GROUPS.reduce((t, g) => t + o[g[0]], 0)), max = Math.max(1, ...tots), H = 104;
+    const cols = ms.map((o, i) => '<div class="hc" role="img" aria-label="' + MOIS[i] + ' : ' + tots[i] + ' jour' + (tots[i] > 1 ? 's' : '') + GROUPS.filter((g) => o[g[0]]).map((g) => ', ' + g[1].toLowerCase() + ' ' + o[g[0]]).join('') + '"><div class="hn">' + (tots[i] || '') + '</div><div class="hs" style="height:' + Math.round(tots[i] / max * H) + 'px">' + GROUPS.map((g) => o[g[0]] ? '<u style="flex:' + o[g[0]] + ' 0 0;background:' + g[3] + '"></u>' : '').join('') + '</div><div class="hm">' + MOIS[i][0] + '</div></div>').join('');
+    const gl = GROUPS.map((g) => '<div class="dl"><i style="background:' + g[3] + ';border-radius:3px"></i><span>' + g[1] + ' (' + g[2].map((k) => CATS[k].s).join(', ') + ')</span><b>' + ms.reduce((t, o) => t + o[g[0]], 0) + ' j</b></div>').join('');
+    return '<div class="sec"><div class="card" style="padding:14px 16px"><div class="lab">RÉPARTITION DES STATUTS ' + y + '</div><div class="donutrow"><svg class="donut" viewBox="0 0 120 120" role="img" aria-label="Répartition de ' + total + ' jours par statut, détaillée dans la liste"><circle cx="60" cy="60" r="40" fill="none" stroke="#2C2C2E" stroke-width="16"/>' + segs + '<text class="rn" x="60" y="62" font-size="24">' + total + '</text><text class="rl" x="60" y="77">jours</text></svg><div class="dleg">' + leg + '</div></div></div></div>' +
+      '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">PAR MOIS (JOURS)</div><div class="hist">' + cols + '</div><div style="margin-top:10px">' + gl + '</div></div>' +
+      '<div class="sub" style="padding:8px 0 0">Mêmes chiffres que l\'onglet Compteurs : jours ayant un statut saisi. Permission : jours décomptés (5 sur 7 consécutifs).</div></div>';
   }
   function viewCompteurs() {
     const y = S.cy, { cnt, worked } = stats(y), po = ['PAM', 'A', 'OPJ', 'PERM'], totalP = po.reduce((t, k) => t + cnt[k], 0);
@@ -268,8 +315,10 @@
     const wl = cr.length ? '<div class="kpis3" style="display:flex;gap:8px"><div style="flex:1;text-align:center"><div style="font-size:24px;font-weight:700;color:#166534">' + restants + '</div><div style="font-size:11px;color:var(--muted)">à prendre</div></div><div style="flex:1;text-align:center"><div style="font-size:24px;font-weight:700">' + pris + '</div><div style="font-size:11px;color:var(--muted)">pris</div></div><div style="flex:1;text-align:center"><div style="font-size:24px;font-weight:700">' + cr.length + '</div><div style="font-size:11px;color:var(--muted)">acquis</div></div></div>' +
       grp('F', 'Jours fériés travaillés') + grp('G', 'Sainte-Geneviève') + grp('H', 'Repos hebdomadaires non pris') : '<div style="font-size:13px;color:var(--muted)">Rien à récupérer pour l\'instant.</div>';
     const tile = (n, l, c) => '<div class="tile"><div class="tn"' + (c ? ' style="color:' + c + '"' : '') + '>' + n + '</div><div class="tl2">' + l + '</div></div>';
-    return hd(esc(S.territoire), 'Compteurs ' + accy(y), '<button class="iconbtn" data-act="cPrev" aria-label="Année précédente">‹</button><button class="iconbtn" data-act="cNext" aria-label="Année suivante">›</button>' + gear) +
-      soldesCard(y) +
+    const head = hd(esc(S.territoire), 'Compteurs ' + accy(y), '<button class="iconbtn" data-act="cPrev" aria-label="Année précédente">‹</button><button class="iconbtn" data-act="cNext" aria-label="Année suivante">›</button>' + gear) +
+      '<div class="seg">' + [['cpt', 'Compteurs'], ['stat', 'Statistiques']].map(([k, l]) => '<button class="' + (S.cTab === k ? 'on' : '') + '" aria-pressed="' + (S.cTab === k) + '" data-act="cTab" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
+    if (S.cTab === 'stat') return head + statsBody(y, cnt);
+    return head + soldesCard(y) +
       '<div class="sec tiles">' + tile(cnt.RR, 'RR pris') + tile(worked.length, 'Fériés travaillés') + tile(restants, 'À récupérer', '#8FB0FF') + '</div>' +
       '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">PERMANENCES</div>' + barsOf(po) + '<div class="sub" style="padding:6px 0 0">' + totalP + ' jours de permanence</div></div></div>' +
       '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">AUTRES STATUTS</div>' + barsOf(['C', 'RR', 'R', 'RPC', 'F']) + '<div class="sub" style="padding:6px 0 0">Permission : sur 7 jours consécutifs, seuls 5 sont décomptés (les 2 autres sont des repos hebdomadaires).</div></div></div>' +
@@ -278,28 +327,42 @@
   }
 
   function viewMonth() {
-    const y = S.y, m = S.m, hol = holidays(y), first = AG.dow(y, m, 1), n = AG.daysIn(y, m);
+    const y = S.y, m = S.m, hol = holidays(y), first = AG.dow(y, m, 1), n = AG.daysIn(y, m), dis = S.mmode === 'discret';
     const arr = [];
     for (let i = 0; i < first; i++) arr.push('<div></div>');
     for (let d = 1; d <= n; d++) {
       const iso = AG.iso(y, m, d), code = statutOf(iso), h = hol[iso], we = AG.dow(y, m, d) >= 5;
-      const cell = '<button class="mc' + (code ? ' cat' : we ? ' we' : '') + (iso === S.date ? ' sel' : '') + (iso === todayIso ? ' today' : '') + '" style="' + cellStyle(code) + '" data-act="pickDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + '"><b>' + d + '</b><span class="' + (labelOf(iso).length > 4 ? 'lbl' : '') + '">' + esc(labelOf(iso)) + '</span>' +
+      const cell = '<button class="mc' + (code ? (dis ? ' dis' + (we ? ' we' : '') : ' cat') : we ? ' we' : '') + (iso === S.date ? ' sel' : '') + (iso === todayIso ? ' today' : '') + '" style="' + (dis ? '' : cellStyle(code)) + '" data-act="pickDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + (code ? ', ' + esc(CATS[code].n) : '') + (h ? ', ' + esc(h.nom) : '') + '"><b>' + d + '</b>' +
+        (dis && code ? '<span class="sdw"><i class="sd" style="background:' + CATS[code].c + '"></i>' + esc(CATS[code].s) + '</span>' : '<span class="' + (labelOf(iso).length > 4 ? 'lbl' : '') + '">' + esc(labelOf(iso)) + '</span>') +
         (h ? '<i class="dot' + (h.legal ? '' : ' loc') + '"></i>' : '') + '</button>';
       arr.push(cell);
     }
     let cells = '';
     for (let r = 0; r * 7 < arr.length; r++) cells += '<div class="wn">' + AG.isoWeekNo(AG.isoOf(AG.addDays(new Date(Date.UTC(y, m - 1, 1)), 7 * r - first))) + '</div>' + arr.slice(r * 7, r * 7 + 7).join('');
+    return hd(esc(S.territoire) + ' · Semaine ' + AG.isoWeekNo(S.date), MOIS[m - 1] + ' ' + accy(y), '<button class="iconbtn" data-act="mPrev" aria-label="Mois précédent">‹</button><button class="iconbtn" data-act="mNext" aria-label="Mois suivant">›</button>' + gear) +
+      '<div class="calcard"><div class="wk w8"><div>S</div>' + 'LMMJVSD'.split('').map((x) => '<div>' + x + '</div>').join('') + '</div><div class="m7 w8">' + cells + '</div></div>' + legend();
+  }
+
+  /* Fiche journée : panneau qui remonte du bas quand on touche une date du mois.
+     Aperçu rapide (statut, rendez-vous, activités, note) + choix du statut. Le détail complet reste la vue Jour. */
+  const badgeOf = (date) => { const code = statutOf(date); return code ? '<span class="badge" style="' + chipStyle(code) + '">' + esc(CATS[code].s + ' · ' + (code === 'A' ? labelOf(date) : shortN(code))) + '</span>' : '<span class="badge none">Aucun statut</span>'; };
+  function monthSheet() {
     const sel = S.date, hh = (holidays(+sel.slice(0, 4)) || {})[sel], code = statutOf(sel);
     const se = statutEntry(sel), tl = [];
     if (hh) tl.push(evc('', 'Jour férié', esc(hh.nom), '#F59E0B', '#111111'));
     if (code) tl.push(evc(se && se.debut ? esc(se.debut) : '', esc(code === 'A' ? labelOf(sel) : CATS[code].n), se && se.debut ? esc(se.debut) + ' – ' + esc(se.fin) : '', CATS[code].c, CATS[code].t === '#FF3B30' ? '#FFFFFF' : CATS[code].t));
     dayEntries(sel, ['activite', 'rdv']).forEach((e) => tl.push(e.kind === 'rdv' ? evc(esc(e.debut), 'RDV', esc([e.type, e.detail].filter(Boolean).join(' · ')), '#7C3AED', '#FFFFFF') : evc(esc(e.debut), 'Activité', esc(e.detail || ''), '#0E7490', '#FFFFFF')));
-    return hd(esc(S.territoire) + ' · Semaine ' + AG.isoWeekNo(S.date), MOIS[m - 1] + ' ' + accy(y), '<button class="iconbtn" data-act="mPrev" aria-label="Mois précédent">‹</button><button class="iconbtn" data-act="mNext" aria-label="Mois suivant">›</button>' + gear) +
-      '<div class="calcard"><div class="wk w8"><div>S</div>' + 'LMMJVSD'.split('').map((x) => '<div>' + x + '</div>').join('') + '</div><div class="m7 w8">' + cells + '</div></div>' + legend() +
-      (S.monSel ? '<div class="dayh"><b>' + fmtLong(sel).replace(/^./, (c) => c.toUpperCase()) + '</b><span>Semaine ' + AG.isoWeekNo(sel) + '</span></div><div class="tl">' + (tl.join('') || '<div class="evs" style="padding:4px 14px;color:var(--muted)">Rien de noté.</div>') + '</div>' +
-      '<div class="sec"><div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">' +
-      '<button data-act="goDay" data-date="' + sel + '" style="text-align:left;font-size:13px;font-weight:600;color:#8FB0FF;min-height:32px">Ouvrir le détail du jour →</button>' +
-      '<div class="lab" style="margin:4px 0 0">STATUT</div>' + statusUI(sel) + '</div></div>' : '');
+    const nRdv = dayEntries(sel, ['rdv']).length, nAct = dayEntries(sel, ['activite']).length, note = S.entries.get('no-' + sel), nNote = note && !note.del && note.detail ? 1 : 0;
+    const cnt = (n, l) => '<div class="bsc"><b>' + n + '</b><span>' + l + '</span></div>';
+    const badge = badgeOf(sel);
+    const anim = S.sheetAnim; S.sheetAnim = false;
+    return '<div class="bsheet' + (anim ? ' anim' : '') + '" role="dialog" aria-label="Fiche du ' + esc(fmtLong(sel)) + '">' +
+      '<div class="bshead"><div class="grab"></div><div class="bsrow"><b>' + fmtLong(sel).replace(/^./, (c) => c.toUpperCase()) + '</b><button class="iconbtn" data-act="closeSheet" aria-label="Fermer la fiche">✕</button></div>' +
+      '<div class="bsmeta">' + badge + '<span>Semaine ' + AG.isoWeekNo(sel) + '</span></div></div>' +
+      '<div class="bscount">' + cnt(nRdv, 'RDV') + cnt(nAct, 'Activité' + (nAct > 1 ? 's' : '')) + cnt(nNote, 'Note') + '</div>' +
+      '<div class="tl">' + (tl.join('') || '<div class="evs" style="padding:4px 2px;color:var(--muted)">Rien de noté.</div>') + '</div>' +
+      '<button class="btn pri" data-act="goDay" data-date="' + sel + '">Voir le détail de la journée →</button>' +
+      '<div class="lab" style="margin:16px 0 8px">STATUT</div>' + statusUI(sel) + '</div>';
   }
 
   const dFr = (iso) => { const [, m, d] = iso.split('-').map(Number); return d + ' ' + MOIS[m - 1].toLowerCase(); };
@@ -336,19 +399,42 @@
       '<div class="row2" style="margin-top:10px">' + (code ? '<button class="btn" data-act="statut" data-code="">✕ Effacer le statut</button>' : '') + '<button class="btn" data-act="openPer">📅 Plusieurs jours…</button></div>';
   }
 
+  /* Heures : outils d'affichage seulement (durées et créneaux libres de la frise du jour). */
+  const toMin = (h) => { const x = /^(\d{1,2}):(\d{2})$/.exec(h || ''); return x ? +x[1] * 60 + +x[2] : null; };
+  const fmtHM = (n) => AG.pad(Math.floor(n / 60)) + ':' + AG.pad(n % 60);
+  const fmtDur = (n) => n < 60 ? n + ' min' : Math.floor(n / 60) + ' h' + (n % 60 ? ' ' + AG.pad(n % 60) : '');
+  const hSpan = (d, fin) => { const a = toMin(d), b = toMin(fin); if (a === null) return ''; if (b === null) return d; return d + ' – ' + fin + ' · ' + fmtDur(b >= a ? b - a : b + 1440 - a); };
+
   function viewDay() {
-    const date = S.date, [y, m, d] = date.split('-').map(Number), code = statutOf(date), hh = holidays(y)[date];
-    const items = dayEntries(date, ['activite', 'rdv']).map((e) => {
-      const una = [e.cu, e.np, e.an].filter(Boolean).join('/');
-      const sub = e.kind === 'rdv' ? [e.nom, una ? 'UNA ' + una : ''].filter(Boolean).join(' · ') : '';
-      return '<button class="card item" data-act="editEntry" data-id="' + esc(e.id) + '"><div class="t">' + esc(e.debut) + '</div><div class="b"><div>' + esc(e.kind === 'rdv' ? e.type : (e.detail || 'Activité')) + '</div>' +
-        (sub ? '<div>' + esc(sub) + '</div>' : (e.kind === 'rdv' && e.detail ? '<div>' + esc(e.detail) + '</div>' : '')) + '</div>' + (e.kind === 'rdv' ? '<span class="tag">RDV</span>' : '') + '</button>';
-    }).join('');
+    const date = S.date, [y, m, d] = date.split('-').map(Number), code = statutOf(date), hh = holidays(y)[date], se = statutEntry(date);
+    const card = (e) => {
+      const una = [e.cu, e.np, e.an].filter(Boolean).join('/'), rdv = e.kind === 'rdv', when = hSpan(e.debut, e.fin);
+      const lines = rdv ? [[e.nom, una ? 'UNA ' + una : ''].filter(Boolean).join(' · '), e.detail].filter(Boolean) : [];
+      return '<button class="tlc ' + (rdv ? 'rv' : 'ac') + '" data-act="editEntry" data-id="' + esc(e.id) + '"><div class="tlh"><span>' + esc(rdv ? e.type : (e.detail || 'Activité')) + '</span>' + (rdv ? '<span class="tag">RDV</span>' : '') + '</div>' +
+        (when ? '<div class="tls">' + esc(when) + '</div>' : '') + lines.map((l) => '<div class="tls">' + esc(l) + '</div>').join('') + '</button>';
+    };
+    const row = (t, cls, inner, node) => '<div class="tli' + (cls ? ' ' + cls : '') + '"><div class="tlt">' + t + '</div><div class="tln"><i' + (node ? ' style="' + node + '"' : '') + '></i></div>' + inner + '</div>';
+    const all = dayEntries(date, ['activite', 'rdv']), timed = all.filter((e) => toMin(e.debut) !== null), loose = all.filter((e) => toMin(e.debut) === null), rows = [];
+    if (code) rows.push(row(se && toMin(se.debut) !== null ? esc(se.debut) : '', 'st', '<div class="tlc" style="background:' + CATS[code].c + ';color:' + (CATS[code].t === '#FF3B30' ? '#FFFFFF' : CATS[code].t) + ';box-shadow:none"><div class="tlh"><span>' + esc(code === 'A' ? labelOf(date) : CATS[code].n) + '</span></div><div class="tls" style="color:inherit;opacity:.88">' + (se && toMin(se.debut) !== null ? esc(hSpan(se.debut, se.fin)) : 'Toute la journée') + '</div></div>', 'background:' + CATS[code].c + ';border-color:' + CATS[code].c));
+    loose.forEach((e) => rows.push(row('—', '', card(e))));
+    // Créneaux libres : seulement entre deux entrées dont on connaît la fin et le début, à partir de 30 minutes.
+    let end = null, unknown = false, stop = false;
+    timed.forEach((e) => {
+      const a = toMin(e.debut), b = toMin(e.fin);
+      if (!stop && !unknown && end !== null && a - end >= 30) rows.push(row('', 'free', '<div class="tlf">Créneau libre · ' + fmtHM(end) + ' – ' + esc(e.debut) + ' · ' + fmtDur(a - end) + '</div>'));
+      rows.push(row(esc(e.debut), '', card(e)));
+      unknown = b === null; if (b !== null && b < a) stop = true;
+      end = Math.max(end === null ? a : end, b !== null && b >= a ? b : a);
+    });
     const note = S.entries.get('no-' + date); const noteTxt = note && !note.del ? note.detail : '';
-    return hd('<button data-act="backMonth" class="eb">‹ ' + MOIS[m - 1] + ' ' + y + '</button> · Semaine ' + isoWeek(y, m, d), fmtLong(date).replace(/^./, (c) => c.toUpperCase()), gear) +
+    // Le choix du statut est replié derrière la pastille de la carte du jour : un toucher l'ouvre (pour ce jour seulement).
+    const stOpen = S.stOpen === date;
+    const stBtn = '<button class="badge stbtn' + (code ? '' : ' none') + '" style="' + (code ? chipStyle(code) : '') + '" data-act="stToggle" aria-expanded="' + stOpen + '" aria-label="' + (code ? esc(CATS[code].n) + '. Changer le statut du jour' : 'Choisir un statut pour ce jour') + '">' + esc(code ? CATS[code].s + ' · ' + (code === 'A' ? labelOf(date) : shortN(code)) : 'Choisir un statut') + ' <span aria-hidden="true">' + (stOpen ? '▴' : '▾') + '</span></button>';
+    return hd('<button data-act="backMonth" class="eb">‹ ' + MOIS[m - 1] + ' ' + y + '</button>', fmtLong(date).replace(/^./, (c) => c.toUpperCase()), gear) +
+      '<div class="sec"><div class="daycard"><div class="dtile"><span>' + JOURS[AG.dow(y, m, d)].slice(0, 3).toUpperCase() + '</span><b>' + d + '</b></div><div class="dinfo"><b>' + MOIS[m - 1] + ' ' + y + '</b><span>Semaine ' + isoWeek(y, m, d) + '</span></div>' + stBtn + '</div></div>' +
       (hh ? '<div class="banner">Jour férié : ' + esc(hh.nom) + '</div>' : '') +
-      '<div class="sec"><div class="lab">STATUT DU JOUR</div>' + statusUI(date) + '</div>' +
-      '<div class="sec"><div class="lab">ACTIVITÉ ET RENDEZ-VOUS</div>' + items + '<div class="sp"></div>' +
+      (stOpen ? '<div class="sec"><div class="lab">STATUT DU JOUR</div>' + statusUI(date) + '</div>' : '') +
+      '<div class="sec"><div class="lab">PLANNING DE LA JOURNÉE</div><div class="tline">' + (rows.join('') || '<div class="tlempty">Rien de prévu.</div>') + '</div>' +
       '<div class="row2"><button class="btn" data-act="newRdv">+ Rendez-vous</button><button class="btn" data-act="newAct">+ Activité</button></div></div>' +
       '<div class="sec"><div class="lab">NOTES</div><textarea class="inp" id="note" placeholder="Écrire ici…">' + esc(noteTxt) + '</textarea></div>';
   }
@@ -411,8 +497,13 @@
     const n = S.pending.size;
     return '<div class="top"><button data-act="closeSettings" style="height:44px;font-size:14px;font-weight:600;color:#8FB0FF">‹ Retour</button>' + pill() + '</div>' +
       '<div class="sec" style="padding-top:0"><div class="title">Réglages</div></div>' +
-      '<div class="set"><h3>JOURS FÉRIÉS</h3><div class="field"><label for="terr">Territoire</label><select class="inp" id="terr" data-act="terr">' + AG.TERRITOIRES.map((t) => '<option' + (t === S.territoire ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>' +
+      '<div class="set"><h3>TERRITOIRE</h3><div style="font-size:13px;color:var(--muted);margin-bottom:8px">Sert aux jours fériés et à la photo de l\'écran de connexion.</div><div class="field"><label for="terr">Territoire</label><select class="inp" id="terr" data-act="terr">' + AG.TERRITOIRES.map((t) => '<option' + (t === S.territoire ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>' +
       '<label style="font-size:13px;display:flex;gap:8px;align-items:center"><input type="checkbox" id="loc" data-act="loc"' + (S.local ? ' checked' : '') + '> Montrer les usages locaux (jours gras en Guyane)</label></div>' +
+      '<div class="set"><h3>AFFICHAGE DU CALENDRIER</h3><div class="chips">' + [['plein', 'Cases colorées'], ['discret', 'Indicateurs discrets']].map(([k, l]) => '<button class="chip' + (S.mmode === k ? ' on' : '') + '" style="' + (S.mmode === k ? 'background:#4F7DFF' : '') + '" aria-pressed="' + (S.mmode === k) + '" data-act="mmode" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
+      '<div style="font-size:13px;color:var(--muted);margin-top:8px">Cases colorées : toute la case prend la couleur du statut. Indicateurs discrets : fond neutre et pastille de couleur. Ce choix ne change aucune donnée.</div></div>' +
+      '<div class="set"><h3>COULEURS DES STATUTS</h3><div style="font-size:13px;color:var(--muted);margin-bottom:6px">Touche un carré de couleur pour le changer. Les codes et leur signification ne changent pas. Ce choix reste sur ce téléphone.</div>' +
+      Object.keys(CATS).map((k) => '<label class="colrow"><i class="pb" style="' + chipStyle(k) + '">' + esc(CATS[k].s) + '</i><span>' + esc(CATS[k].n) + '</span><input type="color" data-act="col" data-code="' + k + '" value="' + CATS[k].c.toLowerCase() + '" aria-label="Couleur de ' + esc(CATS[k].n) + '"></label>').join('') +
+      (Object.keys(S.colors).length ? '<button class="btn" style="margin-top:10px" data-act="colReset">Rétablir les couleurs d\'origine</button>' : '') + '</div>' +
       '<div class="set"><h3>SOLDES (À RÉGLER TOI-MÊME)</h3><div style="font-size:13px;color:var(--muted);margin-bottom:8px">Saisis ce qu\'il te reste aujourd\'hui. L\'appli déduit ensuite tes permissions et tes CFC pris, et ajoute le droit annuel chaque 1er janvier.</div>' +
       '<div class="field"><label for="cf-s">Jours de permission restants à prendre</label><input class="inp" type="number" inputmode="decimal" step="0.5" id="cf-s" data-act="cfgSet" data-k="s" value="' + (cfg().s === null ? '' : esc(cfg().s)) + '"></div>' +
       '<div class="field"><label for="cf-q">Droit annuel de permission (jours)</label><input class="inp" type="number" inputmode="decimal" id="cf-q" data-act="cfgSet" data-k="q" value="' + esc(cfg().q) + '"></div>' +
@@ -436,14 +527,22 @@
     else if (S.view === 'periode' && S.per) html = '<div class="main">' + viewPer() + '</div>';
     else {
       const v = S.view === 'annee' ? viewYear() : S.view === 'jour' ? viewDay() : S.view === 'compteurs' ? viewCompteurs() : viewMonth();
-      html = '<div class="main">' + v + '</div><div class="tabs">' + [['annee', 'Année'], ['mois', 'Mois'], ['jour', 'Jour'], ['compteurs', 'Compteurs']].map(([k, n]) => '<button class="' + (S.view === k ? 'on' : '') + '" data-act="tab" data-v="' + k + '">' + n + '</button>').join('') + '</div>';
+      const sheet = S.monSel && !['annee', 'jour', 'compteurs'].includes(S.view) ? monthSheet() : '';
+      html = '<div class="main' + (sheet ? ' hasSheet' : '') + '">' + v + '</div>' + sheet + '<div class="tabs">' + [['annee', 'Année'], ['mois', 'Mois'], ['jour', 'Jour'], ['compteurs', 'Compteurs']].map(([k, n]) => '<button class="' + (S.view === k ? 'on' : '') + '" data-act="tab" data-v="' + k + '">' + n + '</button>').join('') + '</div>';
     }
     const ids = ['pw', 'pw1', 'pw2', 'rc', 'op', 'np2'], sig = S.phase + '|' + S.view, saved = {};
     if (sig === S._sig) ids.forEach((id) => { const el = document.getElementById(id); if (el && el.value) saved[id] = el.value; });
     S._sig = sig;
     const ms = app.querySelector('.main'); const st = ms ? ms.scrollTop : 0;
+    const bs = app.querySelector('.bsheet'); const bst = bs ? bs.scrollTop : 0;
     app.innerHTML = html + (S.toast ? '<div class="toast">' + esc(S.toast) + '</div>' : '');
     const ms2 = app.querySelector('.main'); if (ms2 && S.keepScroll) ms2.scrollTop = st;
+    const bs2 = app.querySelector('.bsheet');
+    if (bs2) {
+      if (S.keepScroll) bs2.scrollTop = bst;
+      const c = app.querySelector('.mc.sel');
+      if (c && ms2) { const over = c.getBoundingClientRect().bottom + 10 - bs2.getBoundingClientRect().top; if (over > 0) ms2.scrollTop += over; }
+    }
     Object.keys(saved).forEach((id) => { const el = document.getElementById(id); if (el) el.value = saved[id]; });
   }
 
@@ -481,6 +580,7 @@
   app.addEventListener('change', async (ev) => {
     const el = ev.target, a = el.dataset && el.dataset.act;
     if (a === 'terr') { S.territoire = el.value; await kvSet('territoire', el.value); render(); }
+    if (a === 'col') { const m = Object.assign({}, S.colors); m[el.dataset.code] = el.value; applyColors(m); await kvSet('colors', S.colors); S.keepScroll = true; render(); }
     if (a === 'loc') { S.local = el.checked; await kvSet('local', el.checked); render(); }
     if (el.dataset && el.dataset.p && S.per) { S.per[el.dataset.p] = el.value; if (el.dataset.p === 'from' && S.per.to < el.value) S.per.to = el.value; S.keepScroll = true; render(); }
     if (a === 'cfgSet') { const k = el.dataset.k, v = el.value === '' ? null : +el.value; const p = {}; p[k] = v; if (k === 's') p.sd = todayIso; if (k === 'c') p.cd = todayIso; await saveCfg(p); S.keepScroll = true; render(); }
@@ -490,15 +590,19 @@
     if (el.dataset && el.dataset.h) { const e = statutEntry(S.date); if (e) { const n = Object.assign({}, e); n[el.dataset.h] = el.value; await saveEntry(n); S.keepScroll = true; render(); } }
     if (a === 'perWe' && S.per) { S.per.skipWe = el.checked; S.keepScroll = true; render(); }
   });
-  let tx = 0, ty = 0;
-  app.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  let tx = 0, ty = 0, tHead = false;
+  const closeSheet = () => { if (!S.monSel) return; S.monSel = false; S.keepScroll = true; render(); };
+  app.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; tHead = !!e.target.closest('.bshead'); }, { passive: true });
   app.addEventListener('touchend', (e) => {
-    if (S.view !== 'mois' || S.phase !== 'app' || e.target.closest('input,textarea,select,.permbox')) return;
     const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (tHead) { tHead = false; if (dy > 50 && dy > Math.abs(dx)) closeSheet(); return; } // glisser l'en-tête de la fiche vers le bas la ferme
+    if (S.view !== 'mois' || S.phase !== 'app' || e.target.closest('input,textarea,select,.permbox,.bsheet')) return;
     if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { S.monSel = false; S.m += dx < 0 ? 1 : -1; if (S.m > 12) { S.m = 1; S.y++; } if (S.m < 1) { S.m = 12; S.y--; } render(); }
   }, { passive: true });
   app.addEventListener('click', async (ev) => {
-    const b = ev.target.closest('[data-act]'); if (!b || b.tagName === 'SELECT' || b.tagName === 'INPUT') return;
+    const b = ev.target.closest('[data-act]');
+    if (!b) { if (S.monSel && S.phase === 'app' && !ev.target.closest('.bsheet,.tabs,.toast')) closeSheet(); return; } // toucher à côté ferme la fiche
+    if (b.tagName === 'SELECT' || b.tagName === 'INPUT') return;
     const a = b.dataset.act; S.keepScroll = false;
     try {
       if (a === 'tab') { S.monSel = false; S.view = b.dataset.v; if (S.view === 'annee') S.y = +S.date.slice(0, 4); if (S.view === 'compteurs') S.cy = +S.date.slice(0, 4); render(); }
@@ -509,7 +613,13 @@
       else if (a === 'yPrev') { S.y--; render(); } else if (a === 'yNext') { S.y++; render(); }
       else if (a === 'mPrev') { S.monSel = false; S.m--; if (S.m < 1) { S.m = 12; S.y--; } render(); }
       else if (a === 'mNext') { S.monSel = false; S.m++; if (S.m > 12) { S.m = 1; S.y++; } render(); }
-      else if (a === 'pickDay') { const same = S.monSel && S.date === b.dataset.date; S.date = b.dataset.date; S.monSel = !same; S.permOpen = ''; S.keepScroll = true; render(); }
+      else if (a === 'closeSheet') closeSheet();
+      else if (a === 'colReset') { applyColors(null); await kvSet('colors', {}); S.keepScroll = true; render(); }
+      else if (a === 'goMonth') { S.m = +b.dataset.m; S.monSel = false; S.view = 'mois'; render(); }
+      else if (a === 'cTab') { S.cTab = b.dataset.v === 'stat' ? 'stat' : 'cpt'; render(); }
+      else if (a === 'stToggle') { S.stOpen = S.stOpen === S.date ? '' : S.date; S.keepScroll = true; render(); }
+      else if (a === 'mmode') { S.mmode = b.dataset.v === 'discret' ? 'discret' : 'plein'; await kvSet('mmode', S.mmode); S.keepScroll = true; render(); }
+      else if (a === 'pickDay') { const same = S.monSel && S.date === b.dataset.date; S.sheetAnim = !S.monSel; S.date = b.dataset.date; S.monSel = !same; S.permOpen = ''; S.keepScroll = true; render(); }
       else if (a === 'goDay') { S.date = b.dataset.date; S.y = +S.date.slice(0, 4); S.m = +S.date.slice(5, 7); S.view = 'jour'; render(); }
       else if (a === 'backMonth') { S.monSel = false; S.y = +S.date.slice(0, 4); S.m = +S.date.slice(5, 7); S.view = 'mois'; render(); }
       else if (a === 'statut') {
@@ -571,6 +681,7 @@
       }
     } catch (e) { console.error(e); fail('Une erreur est survenue : ' + (e.message || e)); }
   });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeSheet(); });
   app.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.tagName === 'INPUT' && S.phase !== 'app') { const b = app.querySelector('.btn.pri'); if (b) b.click(); } });
 
   /* ---------- Démonstration ---------- */
@@ -595,6 +706,8 @@
     (await kvGet('pending') || []).forEach((id) => S.pending.add(id));
     S.meta = await kvGet('meta'); S.metaDirty = !!(await kvGet('metaDirty')); S.perms = parsePerms(S.meta && S.meta.perms);
     S.territoire = (await kvGet('territoire')) || 'Guyane'; const loc = await kvGet('local'); S.local = loc === undefined ? true : !!loc;
+    S.mmode = (await kvGet('mmode')) === 'discret' ? 'discret' : 'plein';
+    applyColors(await kvGet('colors'));
     if (Q.get('date')) { S.date = Q.get('date'); S.y = +S.date.slice(0, 4); S.m = +S.date.slice(5, 7); }
     if (Q.get('view')) S.view = Q.get('view');
     if (S.pending.size) S.sync = 'off';
