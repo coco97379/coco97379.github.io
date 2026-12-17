@@ -5,20 +5,24 @@
   const Q = new URLSearchParams(location.search);
   const DEMO = Q.get('demo') === '1';
   const LOCK_MS = 5 * 60 * 1000;
+  const VERSION = '3.1'; // à changer en même temps que VERSION dans sw.js
 
   const CATS = {
     C: { c: '#DC2626', t: '#fff', l: 'P', s: 'P', n: 'Congé / permission' }, R: { c: '#16A34A', t: '#fff', l: 'R', s: 'R', n: 'Repos hebdomadaire' },
     RPC: { c: '#0E7490', t: '#fff', l: 'RPC', s: 'RPC', n: 'Repos physiologique compensatoire' }, RR: { c: '#16A34A', t: '#fff', l: 'RR', s: 'RR', n: 'Repos récupérateur' },
     F: { c: '#BFDBFE', t: '#1E3A8A', l: 'Formation', s: 'F', n: 'Formation' },
     PAM: { c: '#1D4ED8', t: '#FF3B30', l: 'PAM', s: 'PAM', n: 'Permanence PAM' }, A: { c: '#FFFFFF', t: '#111111', l: 'Accueil', s: 'A', n: 'Accueil', w: 1 },
-    OPJ: { c: '#166534', t: '#fff', l: 'OPJ', s: 'OPJ', n: 'Permanence OPJ' }, PERM: { c: '#166534', t: '#fff', l: 'Perm', s: 'Perm', n: 'Permanence' }
+    OPJ: { c: '#166534', t: '#fff', l: 'OPJ', s: 'OPJ', n: 'Permanence OPJ' }, PERM: { c: '#166534', t: '#fff', l: 'Perm', s: 'Perm', n: 'Permanence' },
+    M: { c: '#7E22CE', t: '#fff', l: 'M', s: 'M', n: 'Arrêt maladie' }
   };
   const CATS_DEF = JSON.parse(JSON.stringify(CATS)); // couleurs d'origine, validées par Corentin
   const PERM_TYPES = ['PAM', 'A', 'OPJ', 'PERM'];
   const PERM_DEF = ['PAM', 'A', 'OPJ'];
   const PRESETS = { PAM: [['7h–19h', '07:00', '19:00'], ['19h–3h', '19:00', '03:00']], A: [['Matin 7h–13h', '07:00', '13:00'], ['Après-midi 13h–19h', '13:00', '19:00']], OPJ: [], PERM: [] };
   const parsePerms = (v) => { const a = String(v || '').split(',').map((x) => x.trim()).filter((x) => PERM_TYPES.includes(x)); return a.length ? a : PERM_DEF.slice(); };
-  const CHIPS = [['_perm', 'Permanence'], ['R', 'Repos'], ['RPC', 'RPC'], ['RR', 'RR'], ['F', 'Formation'], ['C', 'Congé / permission']];
+  const CHIPS = [['_perm', 'Permanence'], ['R', 'Repos'], ['RPC', 'RPC'], ['RR', 'RR'], ['F', 'Formation'], ['C', 'Congé / permission'], ['M', 'Arrêt maladie']];
+  /* Types de permission (champ « type » du statut C) ; vide = annuelle. */
+  const CG = { CFC: { s: 'CFC', n: 'Permission CFC' }, ELO: { s: 'Élo', n: 'Permission d\'éloignement' } };
   const TYPES = ['Audition témoin', 'Audition victime', 'Visio', 'GAV', 'Autre'];
   const MOIS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
   const MOIS3 = ['JAN', 'FÉV', 'MAR', 'AVR', 'MAI', 'JUN', 'JUL', 'AOÛ', 'SEP', 'OCT', 'NOV', 'DÉC'];
@@ -143,9 +147,12 @@
   const statutOf = (date) => { const e = S.entries.get('st-' + date); const c = e && !e.del ? e.statut : ''; return c === 'P' ? 'PERM' : (CATS[c] ? c : ''); };
   const statutEntry = (date) => { const e = S.entries.get('st-' + date); return e && !e.del ? e : null; };
   const isPerm = (c) => PERM_TYPES.includes(c);
+  const cgOf = (date) => { const e = statutEntry(date); return e && e.statut === 'C' && CG[e.type] ? e.type : ''; };
+  const codeTxt = (date) => { const c = statutOf(date), g = cgOf(date); return g ? CG[g].s : c ? CATS[c].s : ''; };
+  const nomTxt = (date) => { const c = statutOf(date), g = cgOf(date); return g ? CG[g].n : c ? CATS[c].n : ''; };
   const labelOf = (date, short) => {
     const c = statutOf(date); if (!c) { const k = dayEntries(date, ['activite', 'rdv']).map((e) => e.kind); return [k.includes('rdv') ? 'RDV' : '', k.includes('activite') ? 'AC' : ''].filter(Boolean).join(' '); }
-    if (short) return CATS[c].s;
+    if (short || c === 'C') return codeTxt(date);
     if (c === 'A') { const e = statutEntry(date); const h = e && e.debut ? +e.debut.slice(0, 2) : -1; return h < 0 ? 'Accueil' : h < 13 ? 'Accueil AM' : 'Accueil PM'; }
     const e = statutEntry(date); return CATS[c].l;
   };
@@ -212,6 +219,14 @@
   /* Photo d'accueil par territoire (dossier accueil/). Elle n'apparaît que sur l'écran de déverrouillage.
      Si le fichier manque ou ne peut pas être chargé hors réseau, le drapeau tricolore reprend sa place. */
   const PHOTOS = { 'Guyane': 'guyane', 'Guadeloupe': 'guadeloupe', 'Martinique': 'martinique', 'La Réunion': 'reunion', 'Mayotte': 'mayotte', 'Saint-Martin': 'saint-martin', 'Saint-Barthélemy': 'saint-barthelemy', 'Saint-Pierre-et-Miquelon': 'saint-pierre-et-miquelon', 'Polynésie française': 'polynesie', 'Wallis-et-Futuna': 'wallis-et-futuna', 'Nouvelle-Calédonie': 'nouvelle-caledonie', 'Métropole': 'metropole' };
+  /* Les photos peuvent être dans le dossier accueil/ ou directement à côté de index.html (envoi fichier par fichier sur GitHub).
+     On essaie d'abord l'emplacement qui a marché la dernière fois, puis l'autre, puis le drapeau. */
+  const phBase = () => { try { return localStorage.getItem('ag_phb') === 'root' ? '' : 'accueil/'; } catch (e) { return 'accueil/'; } };
+  window.__agPhOk = (img) => { try { localStorage.setItem('ag_phb', img.getAttribute('src').startsWith('accueil/') ? 'dir' : 'root'); } catch (e) { /* rien */ } };
+  window.__agPhErr = (img) => {
+    if (!img.dataset.alt) { img.dataset.alt = '1'; img.src = (img.getAttribute('src').startsWith('accueil/') ? '' : 'accueil/') + img.dataset.f; }
+    else { img.parentNode.classList.add('nophoto'); img.remove(); }
+  };
   function viewLock() {
     const ph = S.phase, err = '<div class="err">' + esc(S.err) + '</div>';
     if (ph === 'boot') return '<div class="center">' + logo + '<h1>Agenda</h1><p>Chargement…</p></div>';
@@ -227,7 +242,7 @@
       '<input class="inp" id="rc" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off"><input class="inp" id="pw1" type="password" autocomplete="new-password" placeholder="Nouveau mot de passe">' + err +
       '<button class="btn pri" data-act="reset">Valider</button><button class="link" data-act="toUnlock">Retour</button></div>';
     const photo = PHOTOS[S.territoire];
-    return '<div class="lock"><div class="hero' + (photo ? ' hasph' : '') + '"><div class="flag"><i></i><i></i><i></i></div>' + (photo ? '<img class="photo" src="accueil/' + photo + '.jpg" alt="" decoding="async" onerror="this.parentNode.classList.add(\'nophoto\');this.remove()">' : '') + '<div class="shade"></div><div class="brand"><img src="icon-192.png" alt="" width="96" height="96"><h1>Agenda</h1><p>Gendarmerie · ' + esc(S.territoire) + '</p></div></div>' +
+    return '<div class="lock"><div class="hero' + (photo ? ' hasph' : '') + '"><div class="flag"><i></i><i></i><i></i></div>' + (photo ? '<img class="photo" src="' + phBase() + photo + '.jpg" data-f="' + photo + '.jpg" alt="" decoding="async" onload="__agPhOk(this)" onerror="__agPhErr(this)">' : '') + '<div class="shade"></div><div class="brand"><img src="icon-192.png" alt="" width="96" height="96"><h1>Agenda</h1><p>Gendarmerie · ' + esc(S.territoire) + '</p></div></div>' +
       '<div class="sheet"><div class="field lterr"><label for="lterr">Territoire</label><select class="inp" id="lterr" data-act="terr">' + AG.TERRITOIRES.map((t) => '<option' + (t === S.territoire ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>' +
       '<input class="inp" id="pw" type="password" autocomplete="current-password" placeholder="Mot de passe">' + err +
       '<button class="btn pri" data-act="unlock">Déverrouiller</button><button class="link" data-act="toReset">Mot de passe oublié ?</button>' +
@@ -245,21 +260,43 @@
       for (let d = 1; d <= n; d++) {
         const iso = AG.iso(y, m, d), code = statutOf(iso), h = hol[iso], we = AG.dow(y, m, d) >= 5;
         const mark = code ? '' : labelOf(iso, 1).replace('RDV AC', '•').replace('RDV', 'R').replace('AC', 'a');
-        cells += '<button class="yc' + (code ? (dis ? ' dis' + (we ? ' we' : '') : ' cat') : we ? ' we' : '') + (iso === todayIso ? ' sel' : '') + (code && CATS[code].s.length > 1 ? ' long' : '') + (!code && !mark ? ' num' : '') + '" style="' + (dis ? '' : cellStyle(code)) + '" data-act="goDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + (code ? ', ' + CATS[code].n : '') + (h ? ', ' + esc(h.nom) : '') + '">' + (code ? CATS[code].s : (mark || d)) + (h ? '<i class="dot' + (h.legal ? '' : ' loc') + '"></i>' : '') + (dis && code ? '<u class="yb" style="background:' + CATS[code].c + '"></u>' : '') + '</button>';
+        cells += '<button class="yc' + (code ? (dis ? ' dis' + (we ? ' we' : '') : ' cat') : we ? ' we' : '') + (iso === todayIso ? ' sel' : '') + (codeTxt(iso).length > 1 ? ' long' : '') + (!code && !mark ? ' num' : '') + '" style="' + (dis ? '' : cellStyle(code)) + '" data-act="goDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + (code ? ', ' + esc(nomTxt(iso)) : '') + (h ? ', ' + esc(h.nom) : '') + '">' + (code ? codeTxt(iso) : (mark || d)) + (h ? '<i class="dot' + (h.legal ? '' : ' loc') + '"></i>' : '') + (dis && code ? '<u class="yb" style="background:' + CATS[code].c + '"></u>' : '') + '</button>';
       }
       rows += '<div class="ymc" data-m="' + m + '"><button class="ymt" data-act="goMonth" data-m="' + m + '" aria-label="Ouvrir ' + MOIS[m - 1] + ' ' + y + '">' + MOIS[m - 1] + '<span aria-hidden="true">›</span></button><div class="ywk">' + 'LMMJVSD'.split('').map((x) => '<div>' + x + '</div>').join('') + '</div><div class="ymg">' + cells + '</div></div>';
     }
     return hd(esc(S.territoire), 'Année ' + accy(y), '<button class="iconbtn" data-act="yPrev" aria-label="Année précédente">‹</button><button class="iconbtn" data-act="yNext" aria-label="Année suivante">›</button>' + gear) +
-      '<div class="ytiles">' + GROUPS.map((g) => '<div class="yt" title="' + g[2].map((k) => CATS[k].s).join(', ') + '"><i style="background:' + g[3] + '"></i><div><b>' + g[2].reduce((t, k) => t + cnt[k], 0) + ' j</b><span>' + g[1] + '</span></div></div>').join('') + '</div>' +
+      '<div class="ytiles">' + groupsOf((g) => g[2].some((k) => cnt[k])).map((g) => '<div class="yt" title="' + g[2].map((k) => CATS[k].s).join(', ') + '"><i style="background:' + g[3] + '"></i><div><b>' + g[2].reduce((t, k) => t + cnt[k], 0) + ' j</b><span>' + g[1] + '</span></div></div>').join('') + '</div>' +
       legend() + '<div class="sub" style="padding-bottom:6px">Touche un jour pour ouvrir son détail, ou le nom d\'un mois pour l\'ouvrir. Point plein : jour férié. Point creux : usage local.</div>' +
       '<div class="ygrid2">' + rows + '</div>';
   }
 
   const isLegalHol = (iso) => { const h = holidays(+iso.slice(0, 4))[iso]; return !!(h && h.legal); };
-  const congeSet = () => { const ds = []; S.entries.forEach((e) => { if (e.kind === 'statut' && !e.del && e.statut === 'C') ds.push(e.date); }); return AG.congeCounted(ds, isLegalHol); };
-  const cfg = () => { let o = {}; try { o = JSON.parse((S.meta && S.meta.cfg) || '{}'); } catch (e) { o = {}; } return Object.assign({ q: 45, s: null, sd: '', c: null, cd: '' }, o); };
-  const cfcLeft = () => { const c = cfg(); if (c.c === null || c.c === '' || !c.cd) return null; let n = 0; S.entries.forEach((e) => { if (e.kind === 'statut' && !e.del && e.statut === 'RR' && e.type === 'CFC' && e.date > c.cd) n++; }); return { reste: +c.c - n, pris: n, base: +c.c }; };
-  async function saveCfg(patch) { const c = Object.assign(cfg(), patch); S.meta = Object.assign({}, S.meta, { cfg: JSON.stringify({ q: c.q, s: c.s, sd: c.sd, c: c.c, cd: c.cd }) }); S.metaDirty = true; await kvSet('meta', S.meta); await kvSet('metaDirty', true); scheduleSync(0); }
+  /* Jours de permission décomptés par type. over (Map date -> {code, type}) simule une saisie avant de l'enregistrer. */
+  const permTypes = (over) => {
+    const cg = [], mal = [], add = (date, code, type) => { if (code === 'C') cg.push({ date, type }); else if (code === 'M') mal.push(date); };
+    S.entries.forEach((e) => { if (e.kind === 'statut' && !e.del && !(over && over.has(e.date))) add(e.date, e.statut, e.type); });
+    if (over) over.forEach((v, d) => add(d, v.code, v.type));
+    return AG.permTypes(cg, isLegalHol, mal);
+  };
+  const congeSet = () => { const p = permTypes(); return new Set([...p.A, ...p.CFC, ...p.ELO]); };
+  const cfg = () => { let o = {}; try { o = JSON.parse((S.meta && S.meta.cfg) || '{}'); } catch (e) { o = {}; } return Object.assign({ q: 45, s: null, sd: '', c: null, cd: '', e: null, ed: '', r: {} }, o); };
+  /* Solde CFC ou éloignement : solde saisi, moins les jours décomptés depuis. Les anciens RR rattachés à un CFC comptent encore. */
+  const soldeType = (type, over) => {
+    const c = cfg(), base = type === 'CFC' ? c.c : c.e, dep = type === 'CFC' ? c.cd : c.ed;
+    if (base === null || base === undefined || base === '' || !dep) return null;
+    let n = 0; permTypes(over)[type].forEach((iso) => { if (iso > dep) n++; });
+    if (type === 'CFC') S.entries.forEach((e) => { if (e.kind === 'statut' && !e.del && e.statut === 'RR' && e.type === 'CFC' && e.date > dep && !(over && over.has(e.date))) n++; });
+    return { reste: +base - n, pris: n, base: +base, dep };
+  };
+  const resteType = (type, y, over) => { const x = CG[type] ? soldeType(type, over) : AG.soldePerm(cfg(), permTypes(over).A, y); return x ? x.reste : null; };
+  /* Choix du type de permission : CFC et éloignement seulement si leur solde est renseigné (ou si le jour le porte déjà). */
+  const cgChoix = (cur, act, y) => {
+    const l = [['', 'Annuelle']].concat([['CFC', 'CFC'], ['ELO', 'Éloignement']].filter(([k]) => k === cur || soldeType(k)));
+    return '<div class="permbox"><div class="lab" style="margin:6px 0 4px">TYPE DE PERMISSION</div>' + l.map(([k, n]) => { const v = resteType(k, y); return '<label class="pc"><input type="radio" name="cgt" data-act="' + act + '" data-id="' + k + '"' + (cur === k ? ' checked' : '') + '><span>' + n + '<div style="font-size:12px;color:var(--muted)">' + (v === null ? 'Solde à renseigner dans les Réglages' : jrs(v) + (v < 0 ? ' : solde dépassé' : k ? '' : ' pour ' + y)) + '</div></span></label>'; }).join('') +
+      (l.length < 3 ? '<div style="font-size:12px;color:var(--muted);padding:4px 0">Pour poser ' + (l.length === 1 ? 'un CFC ou une permission d\'éloignement' : l[1][0] === 'CFC' ? 'une permission d\'éloignement' : 'un CFC') + ', renseigne d\'abord le solde dans les Réglages.</div>' : '') + '</div>';
+  };
+  const jrs = (n) => String(n).replace('.', ',') + ' jour' + (Math.abs(n) >= 2 ? 's' : '') + ' restant' + (Math.abs(n) >= 2 ? 's' : '');
+  async function saveCfg(patch) { const c = Object.assign(cfg(), patch); S.meta = Object.assign({}, S.meta, { cfg: JSON.stringify({ q: c.q, s: c.s, sd: c.sd, c: c.c, cd: c.cd, e: c.e, ed: c.ed, r: c.r }) }); S.metaDirty = true; await kvSet('meta', S.meta); await kvSet('metaDirty', true); scheduleSync(0); }
 
   function stats(y) {
     const cnt = {}; Object.keys(CATS).forEach((k) => { cnt[k] = 0; });
@@ -270,34 +307,35 @@
     return { cnt, worked };
   }
   function soldesCard(y) {
-    const c = cfg(), sp = AG.soldePerm(c, congeSet(), y), cl = cfcLeft(), row = (l, v, b) => '<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0"><span style="color:var(--muted)">' + l + '</span><span style="' + (b ? 'font-weight:700' : '') + '">' + v + '</span></div>';
-    if (!sp && !cl) return '<div class="sec"><div class="card" style="padding:12px 14px;font-size:13px;color:var(--muted)">Pour suivre tes jours de permission restants et tes CFC, renseigne tes soldes dans Réglages.<br><button class="btn pri" style="margin-top:10px" data-act="settings">Ouvrir les Réglages</button></div></div>';
+    const c = cfg(), sp = AG.soldePerm(c, permTypes().A, y), cl = soldeType('CFC'), el = soldeType('ELO'), row = (l, v, b) => '<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0"><span style="color:var(--muted)">' + l + '</span><span style="' + (b ? 'font-weight:700' : '') + '">' + v + '</span></div>';
+    if (!sp && !cl && !el) return '<div class="sec"><div class="card" style="padding:12px 14px;font-size:13px;color:var(--muted)">Pour suivre tes jours de permission restants, tes CFC et tes permissions d\'éloignement, renseigne tes soldes dans Réglages.<br><button class="btn pri" style="margin-top:10px" data-act="settings">Ouvrir les Réglages</button></div></div>';
     const tot = sp ? (sp.base ? sp.report : sp.report + sp.droits) : 0, pc = tot > 0 ? Math.max(0, Math.min(100, Math.round(sp.reste / tot * 100))) : 0;
     return '<div class="sec"><div class="card" style="padding:16px 18px">' +
-      (sp ? '<div class="ringrow"><div class="ringinfo"><span class="lab" style="margin:0;display:block">PERMISSIONS RESTANTES</span><span style="font-size:12px;color:var(--muted)">sur ' + tot + ' jours</span></div><svg class="ring" viewBox="0 0 100 100" role="img" aria-label="' + sp.reste + ' jours de permission restants sur ' + tot + '"><circle class="rbg" cx="50" cy="50" r="42"/>' + (pc > 0 ? '<circle class="rfg" cx="50" cy="50" r="42" transform="rotate(-90 50 50)" stroke-dasharray="' + (RING_C * pc / 100).toFixed(1) + ' ' + RING_C.toFixed(1) + '"/>' : '') + '<text class="rn" x="50" y="54" font-size="' + (String(sp.reste).length > 4 ? 19 : 26) + '">' + sp.reste + '</text><text class="rl" x="50" y="69">jours</text></svg></div><div style="font-weight:600;font-size:13px;margin:12px 0 2px">Détail ' + y + '</div>' + row(sp.base ? 'Solde saisi le ' + dFr(c.sd) : 'Report de ' + (y - 1), sp.report) + (sp.base ? '' : row('Droits de l\'année', '+ ' + sp.droits)) + row(sp.base ? 'Pris depuis (décomptés)' : 'Pris dans l\'année', '− ' + sp.pris) + row('Reste fin ' + y + ' (reporté sur ' + (y + 1) + ')', sp.reste, 1) : '') +
-      (cl ? '<div style="font-weight:600;font-size:13px;margin:8px 0 2px">CFC</div>' + row('Solde saisi le ' + dFr(c.cd), cl.base) + row('Pris (via RR)', '− ' + cl.pris) + row('Restants', cl.reste, 1) : '') + '</div></div>';
+      (sp ? '<div class="ringrow"><div class="ringinfo"><span class="lab" style="margin:0;display:block">PERMISSIONS RESTANTES</span><span style="font-size:12px;color:var(--muted)">sur ' + tot + ' jours</span></div><svg class="ring" viewBox="0 0 100 100" role="img" aria-label="' + sp.reste + ' jours de permission restants sur ' + tot + '"><circle class="rbg" cx="50" cy="50" r="42"/>' + (pc > 0 ? '<circle class="rfg" cx="50" cy="50" r="42" transform="rotate(-90 50 50)" stroke-dasharray="' + (RING_C * pc / 100).toFixed(1) + ' ' + RING_C.toFixed(1) + '"/>' : '') + '<text class="rn" x="50" y="54" font-size="' + (String(sp.reste).length > 4 ? 19 : 26) + '">' + sp.reste + '</text><text class="rl" x="50" y="69">jours</text></svg></div><div style="font-weight:600;font-size:13px;margin:12px 0 2px">Détail ' + y + '</div>' + row(sp.base ? 'Solde saisi le ' + dFr(c.sd) : 'Reliquat de ' + (y - 1) + (sp.saisi ? ' (saisi)' : ''), sp.report) + (sp.base ? '' : row('Droits de l\'année', '+ ' + sp.droits)) + row(sp.base ? 'Pris depuis (décomptés)' : 'Pris dans l\'année', '− ' + sp.pris) + row('Reste fin ' + y + ' (reporté sur ' + (y + 1) + ')', sp.reste, 1) : '') +
+[['CFC', cl], ['Éloignement', el]].map(([n, x]) => x ? '<div style="font-weight:600;font-size:13px;margin:8px 0 2px">' + n + '</div>' + row('Solde saisi le ' + dFr(x.dep), x.base) + row('Pris depuis (décomptés)', '− ' + x.pris) + row('Restants', x.reste, 1) : '').join('') + '</div></div>';
   }
   /* ---------- Statistiques (onglet des Compteurs) : mêmes données que stats(y), présentées en graphiques ---------- */
   const RING_C = 2 * Math.PI * 42;
   const statCol = (k) => CATS[k].w ? '#6B7280' : CATS[k].c === '#BFDBFE' ? '#60A5FA' : CATS[k].c;
-  const GROUPS = [['repos', 'Repos', ['R', 'RR', 'RPC'], '#16A34A'], ['pce', 'Permanences', ['PAM', 'A', 'OPJ', 'PERM'], '#4F7DFF'], ['perm', 'Permission', ['C'], '#DC2626'], ['form', 'Formation', ['F'], '#BFDBFE']];
+  const GROUPS = [['repos', 'Repos', ['R', 'RR', 'RPC'], '#16A34A'], ['pce', 'Permanences', ['PAM', 'A', 'OPJ', 'PERM'], '#4F7DFF'], ['perm', 'Permission', ['C'], '#DC2626'], ['form', 'Formation', ['F'], '#BFDBFE'], ['mal', 'Arrêt maladie', ['M'], '#A855F7']];
+  const groupsOf = (has) => GROUPS.filter((g) => g[0] !== 'mal' || has(g)); // l'arrêt maladie n'apparaît que s'il y en a
   /* Par mois : même règle de comptage que stats(y) (statuts saisis ; permission = jours décomptés). */
   function monthStats(y) {
-    const pre = String(y) + '-', ms = Array.from({ length: 12 }, () => ({ repos: 0, pce: 0, perm: 0, form: 0 })), gOf = {};
+    const pre = String(y) + '-', ms = Array.from({ length: 12 }, () => ({ repos: 0, pce: 0, perm: 0, form: 0, mal: 0 })), gOf = {};
     GROUPS.forEach((g) => g[2].forEach((k) => { gOf[k] = g[0]; }));
     S.entries.forEach((e) => { if (e.kind === 'statut' && !e.del) { const c = e.statut === 'P' ? 'PERM' : e.statut; if (c === 'C' || !gOf[c]) return; if (e.date.startsWith(pre)) ms[+e.date.slice(5, 7) - 1][gOf[c]]++; } });
     congeSet().forEach((iso) => { if (iso.startsWith(pre)) ms[+iso.slice(5, 7) - 1].perm++; });
     return ms;
   }
   function statsBody(y, cnt) {
-    const order = ['R', 'PAM', 'RR', 'C', 'OPJ', 'F', 'PERM', 'RPC', 'A'].filter((k) => cnt[k] > 0), total = order.reduce((t, k) => t + cnt[k], 0);
+    const order = ['R', 'PAM', 'RR', 'C', 'OPJ', 'F', 'PERM', 'RPC', 'A', 'M'].filter((k) => cnt[k] > 0), total = order.reduce((t, k) => t + cnt[k], 0);
     if (!total) return '<div class="sec"><div class="card" style="padding:14px 16px;font-size:13px;color:var(--muted)">Aucun statut saisi en ' + y + '. Les graphiques apparaîtront dès les premières saisies.</div></div>';
     const C0 = 2 * Math.PI * 40, gap = order.length > 1 ? 2 : 0; let off = 0;
     const segs = order.map((k) => { const len = cnt[k] / total * C0, s = '<circle cx="60" cy="60" r="40" fill="none" stroke="' + statCol(k) + '" stroke-width="16" stroke-dasharray="' + Math.max(0.5, len - gap).toFixed(2) + ' ' + C0.toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 60 60)"/>'; off += len; return s; }).join('');
     const leg = order.map((k) => '<div class="dl"><i style="background:' + statCol(k) + '"></i><span>' + esc(CATS[k].s + ' · ' + shortN(k)) + '</span><b>' + cnt[k] + ' j</b><em>' + Math.round(cnt[k] / total * 100) + ' %</em></div>').join('');
     const ms = monthStats(y), tots = ms.map((o) => GROUPS.reduce((t, g) => t + o[g[0]], 0)), max = Math.max(1, ...tots), H = 104;
     const cols = ms.map((o, i) => '<div class="hc" role="img" aria-label="' + MOIS[i] + ' : ' + tots[i] + ' jour' + (tots[i] > 1 ? 's' : '') + GROUPS.filter((g) => o[g[0]]).map((g) => ', ' + g[1].toLowerCase() + ' ' + o[g[0]]).join('') + '"><div class="hn">' + (tots[i] || '') + '</div><div class="hs" style="height:' + Math.round(tots[i] / max * H) + 'px">' + GROUPS.map((g) => o[g[0]] ? '<u style="flex:' + o[g[0]] + ' 0 0;background:' + g[3] + '"></u>' : '').join('') + '</div><div class="hm">' + MOIS[i][0] + '</div></div>').join('');
-    const gl = GROUPS.map((g) => '<div class="dl"><i style="background:' + g[3] + ';border-radius:3px"></i><span>' + g[1] + ' (' + g[2].map((k) => CATS[k].s).join(', ') + ')</span><b>' + ms.reduce((t, o) => t + o[g[0]], 0) + ' j</b></div>').join('');
+    const gl = groupsOf((g) => ms.some((o) => o[g[0]])).map((g) => '<div class="dl"><i style="background:' + g[3] + ';border-radius:3px"></i><span>' + g[1] + ' (' + g[2].map((k) => CATS[k].s).join(', ') + ')</span><b>' + ms.reduce((t, o) => t + o[g[0]], 0) + ' j</b></div>').join('');
     return '<div class="sec"><div class="card" style="padding:14px 16px"><div class="lab">RÉPARTITION DES STATUTS ' + y + '</div><div class="donutrow"><svg class="donut" viewBox="0 0 120 120" role="img" aria-label="Répartition de ' + total + ' jours par statut, détaillée dans la liste"><circle cx="60" cy="60" r="40" fill="none" stroke="#2C2C2E" stroke-width="16"/>' + segs + '<text class="rn" x="60" y="62" font-size="24">' + total + '</text><text class="rl" x="60" y="77">jours</text></svg><div class="dleg">' + leg + '</div></div></div></div>' +
       '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">PAR MOIS (JOURS)</div><div class="hist">' + cols + '</div><div style="margin-top:10px">' + gl + '</div></div>' +
       '<div class="sub" style="padding:8px 0 0">Mêmes chiffres que l\'onglet Compteurs : jours ayant un statut saisi. Permission : jours décomptés (5 sur 7 consécutifs).</div></div>';
@@ -305,7 +343,7 @@
   function viewCompteurs() {
     const y = S.cy, { cnt, worked } = stats(y), po = ['PAM', 'A', 'OPJ', 'PERM'], totalP = po.reduce((t, k) => t + cnt[k], 0);
     const big = (n, l, c) => '<div class="card" style="padding:12px 14px;flex:1;min-width:0"><div style="font-size:28px;font-weight:700;line-height:1.1;color:' + c + '">' + n + '</div><div style="font-size:12px;color:var(--muted);margin-top:2px">' + l + '</div></div>';
-    const barsOf = (keys) => { const max = Math.max(1, ...keys.map((k) => cnt[k])); return keys.map((k) => '<div style="display:flex;align-items:center;gap:8px;min-height:30px"><div style="width:84px;font-size:12px;flex:none">' + esc(k === 'C' ? 'Congé/perm.' : k === 'A' ? 'Accueil' : k === 'PERM' ? 'Perm' : k === 'RR' ? 'RR' : k === 'R' ? 'Repos' : k === 'F' ? 'Formation' : k) + '</div>' +
+    const barsOf = (keys) => { const max = Math.max(1, ...keys.map((k) => cnt[k])); return keys.map((k) => '<div style="display:flex;align-items:center;gap:8px;min-height:30px"><div style="width:84px;font-size:12px;flex:none">' + esc(k === 'C' ? 'Congé/perm.' : k === 'A' ? 'Accueil' : k === 'PERM' ? 'Perm' : k === 'RR' ? 'RR' : k === 'R' ? 'Repos' : k === 'F' ? 'Formation' : k === 'M' ? 'Maladie' : k) + '</div>' +
       '<div style="flex:1;background:#2C2C2E;border-radius:6px;height:20px;overflow:hidden"><div style="height:100%;width:' + Math.round(cnt[k] / max * 100) + '%;background:' + (CATS[k].w ? '#6B7280' : CATS[k].t === '#FF3B30' ? CATS[k].c : CATS[k].c === '#BFDBFE' ? '#60A5FA' : CATS[k].c) + ';border-radius:6px"></div></div><div style="width:30px;text-align:right;font-weight:700;font-size:13px">' + cnt[k] + '</div></div>').join(''); };
     const cr = recSorted(y), restants = cr.filter((x) => !x.used).length, pris = cr.length - restants;
     const grp = (g, titre) => { const it = cr.filter((x) => x.g === g); if (!it.length) return ''; const r = it.filter((x) => !x.used).length;
@@ -321,9 +359,9 @@
     return head + soldesCard(y) +
       '<div class="sec tiles">' + tile(cnt.RR, 'RR pris') + tile(worked.length, 'Fériés travaillés') + tile(restants, 'À récupérer', '#8FB0FF') + '</div>' +
       '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">PERMANENCES</div>' + barsOf(po) + '<div class="sub" style="padding:6px 0 0">' + totalP + ' jours de permanence</div></div></div>' +
-      '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">AUTRES STATUTS</div>' + barsOf(['C', 'RR', 'R', 'RPC', 'F']) + '<div class="sub" style="padding:6px 0 0">Permission : sur 7 jours consécutifs, seuls 5 sont décomptés (les 2 autres sont des repos hebdomadaires).</div></div></div>' +
+      '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">AUTRES STATUTS</div>' + barsOf(['C', 'RR', 'R', 'RPC', 'F', 'M']) + '<div class="sub" style="padding:6px 0 0">Permission : sur 7 jours consécutifs, seuls 5 sont décomptés (les 2 autres sont des repos hebdomadaires). Les CFC et l\'éloignement sont compris dans ce total. Arrêt maladie : tous les jours comptent, sans toucher aux permissions.</div></div></div>' +
       '<div class="sec"><div class="card" style="padding:14px 16px"><div class="lab">JOURS À RÉCUPÉRER (' + esc(S.territoire).toUpperCase() + ')</div>' + wl + '</div>' +
-      '<div class="sub" style="padding:8px 0 0">Pour utiliser un jour : mets un RR sur la date, puis choisis le jour récupéré. Repos hebdomadaires : comptés pour les semaines terminées depuis le ' + dFr(AG.REC_START) + ', sans congé, avec moins de 2 R.</div></div>';
+      '<div class="sub" style="padding:8px 0 0">Pour utiliser un jour : mets un RR sur la date, puis choisis le jour récupéré. Repos hebdomadaires : comptés pour les semaines terminées depuis le ' + dFr(AG.REC_START) + ', sans congé ni arrêt maladie, avec moins de 2 R.</div></div>';
   }
 
   function viewMonth() {
@@ -332,8 +370,8 @@
     for (let i = 0; i < first; i++) arr.push('<div></div>');
     for (let d = 1; d <= n; d++) {
       const iso = AG.iso(y, m, d), code = statutOf(iso), h = hol[iso], we = AG.dow(y, m, d) >= 5;
-      const cell = '<button class="mc' + (code ? (dis ? ' dis' + (we ? ' we' : '') : ' cat') : we ? ' we' : '') + (iso === S.date ? ' sel' : '') + (iso === todayIso ? ' today' : '') + '" style="' + (dis ? '' : cellStyle(code)) + '" data-act="pickDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + (code ? ', ' + esc(CATS[code].n) : '') + (h ? ', ' + esc(h.nom) : '') + '"><b>' + d + '</b>' +
-        (dis && code ? '<span class="sdw"><i class="sd" style="background:' + CATS[code].c + '"></i>' + esc(CATS[code].s) + '</span>' : '<span class="' + (labelOf(iso).length > 4 ? 'lbl' : '') + '">' + esc(labelOf(iso)) + '</span>') +
+      const cell = '<button class="mc' + (code ? (dis ? ' dis' + (we ? ' we' : '') : ' cat') : we ? ' we' : '') + (iso === S.date ? ' sel' : '') + (iso === todayIso ? ' today' : '') + '" style="' + (dis ? '' : cellStyle(code)) + '" data-act="pickDay" data-date="' + iso + '" aria-label="' + fmtLong(iso) + (code ? ', ' + esc(nomTxt(iso)) : '') + (h ? ', ' + esc(h.nom) : '') + '"><b>' + d + '</b>' +
+        (dis && code ? '<span class="sdw"><i class="sd" style="background:' + CATS[code].c + '"></i>' + esc(codeTxt(iso)) + '</span>' : '<span class="' + (labelOf(iso).length > 4 ? 'lbl' : '') + '">' + esc(labelOf(iso)) + '</span>') +
         (h ? '<i class="dot' + (h.legal ? '' : ' loc') + '"></i>' : '') + '</button>';
       arr.push(cell);
     }
@@ -345,12 +383,13 @@
 
   /* Fiche journée : panneau qui remonte du bas quand on touche une date du mois.
      Aperçu rapide (statut, rendez-vous, activités, note) + choix du statut. Le détail complet reste la vue Jour. */
-  const badgeOf = (date) => { const code = statutOf(date); return code ? '<span class="badge" style="' + chipStyle(code) + '">' + esc(CATS[code].s + ' · ' + (code === 'A' ? labelOf(date) : shortN(code))) + '</span>' : '<span class="badge none">Aucun statut</span>'; };
+  const courtTxt = (date) => { const c = statutOf(date), g = cgOf(date); return c === 'A' ? labelOf(date) : g === 'CFC' ? 'Permission' : g ? 'Éloignement' : shortN(c); };
+  const badgeOf = (date) => { const code = statutOf(date); return code ? '<span class="badge" style="' + chipStyle(code) + '">' + esc(codeTxt(date) + ' · ' + courtTxt(date)) + '</span>' : '<span class="badge none">Aucun statut</span>'; };
   function monthSheet() {
     const sel = S.date, hh = (holidays(+sel.slice(0, 4)) || {})[sel], code = statutOf(sel);
     const se = statutEntry(sel), tl = [];
     if (hh) tl.push(evc('', 'Jour férié', esc(hh.nom), '#F59E0B', '#111111'));
-    if (code) tl.push(evc(se && se.debut ? esc(se.debut) : '', esc(code === 'A' ? labelOf(sel) : CATS[code].n), se && se.debut ? esc(se.debut) + ' – ' + esc(se.fin) : '', CATS[code].c, CATS[code].t === '#FF3B30' ? '#FFFFFF' : CATS[code].t));
+    if (code) tl.push(evc(se && se.debut ? esc(se.debut) : '', esc(code === 'A' ? labelOf(sel) : nomTxt(sel)), se && se.debut ? esc(se.debut) + ' – ' + esc(se.fin) : '', CATS[code].c, CATS[code].t === '#FF3B30' ? '#FFFFFF' : CATS[code].t));
     dayEntries(sel, ['activite', 'rdv']).forEach((e) => tl.push(e.kind === 'rdv' ? evc(esc(e.debut), 'RDV', esc([e.type, e.detail].filter(Boolean).join(' · ')), '#7C3AED', '#FFFFFF') : evc(esc(e.debut), 'Activité', esc(e.detail || ''), '#0E7490', '#FFFFFF')));
     const nRdv = dayEntries(sel, ['rdv']).length, nAct = dayEntries(sel, ['activite']).length, note = S.entries.get('no-' + sel), nNote = note && !note.del && note.detail ? 1 : 0;
     const cnt = (n, l) => '<div class="bsc"><b>' + n + '</b><span>' + l + '</span></div>';
@@ -370,7 +409,7 @@
   const recRefs = () => { const r = {}; S.entries.forEach((e) => { if (e.kind === 'statut' && !e.del && e.statut === 'RR' && e.type) r[e.type] = e.date; }); return r; };
   const recFor = (y) => AG.recup(y, { hol: holidays(y), st: statutOf, act: (iso) => dayEntries(iso, ['activite', 'rdv']).length > 0, refs: recRefs(), today: todayIso, start: AG.REC_START });
   const credLabel = (x) => x.g === 'F' ? 'Jour férié : ' + (x.nom || dFr(x.iso)) + (x.iso ? ' (' + dFr(x.iso) + ')' : '') : x.g === 'G' ? 'Sainte-Geneviève ' + x.id.slice(2) : 'Semaine ' + AG.isoWeekNo(x.iso) + ' · ' + weekRange(x.iso) + (x.k > 1 ? ' (' + x.k + 'e repos)' : '');
-  const credSub = (x) => x.orphan ? 'Ce crédit n\'existe plus (semaine ou jour modifié)' : x.g === 'F' ? (x.auto === 'conge' ? 'Pendant une permission : pris le jour J' : x.auto === 'weekend' ? 'Week-end en semaine de permission : pris le jour J' : x.auto === 'repos' ? 'Repos hebdomadaire déjà complet : pris le jour J' : x.how === 'ACT' ? 'Activité / rendez-vous' : x.how === 'BLANC' ? 'Jour travaillé (case blanche)' : CATS[x.how === 'P' ? 'PERM' : x.how].n) : x.g === 'G' ? 'Crédité le 3 janvier' : 'Repos hebdomadaire non pris';
+  const credSub = (x) => x.orphan ? 'Ce crédit n\'existe plus (semaine ou jour modifié)' : x.g === 'F' ? (x.auto === 'conge' ? 'Pendant une permission : pris le jour J' : x.auto === 'maladie' ? 'Semaine d\'arrêt maladie : rien à récupérer' : x.auto === 'weekend' ? 'Week-end en semaine de permission : pris le jour J' : x.auto === 'repos' ? 'Repos hebdomadaire déjà complet : pris le jour J' : x.how === 'ACT' ? 'Activité / rendez-vous' : x.how === 'BLANC' ? 'Jour travaillé (case blanche)' : CATS[x.how === 'P' ? 'PERM' : x.how].n) : x.g === 'G' ? 'Crédité le 3 janvier' : 'Repos hebdomadaire non pris';
   const ORDER = { F: 0, G: 1, H: 2 };
   const recSorted = (y) => recFor(y).sort((a, b) => ORDER[a.g] - ORDER[b.g] || (a.iso || '').localeCompare(b.iso || '') || (a.k || 0) - (b.k || 0));
 
@@ -388,10 +427,12 @@
           (pr.length ? '<div class="chips" style="margin-top:6px">' + pr.map((p, i) => '<button class="chip" style="height:36px;font-size:13px" data-act="preset" data-i="' + i + '">' + p[0] + '</button>').join('') + '</div>' : '') + '</div>';
       }
     }
+    if (code === 'C') panel += cgChoix(cgOf(date), 'cgType', +date.slice(0, 4));
     if (code === 'RR') {
       const cur = se && se.type || '', y0 = +date.slice(0, 4);
       const opts = recSorted(y0 - 1).concat(recSorted(y0)).filter((x) => !x.used || x.used === date);
-      const cl = cfcLeft(), cfcOpt = cl && (cl.reste > 0 || cur === 'CFC') ? '<label class="pc"><input type="radio" name="rec" data-act="recRef" data-id="CFC"' + (cur === 'CFC' ? ' checked' : '') + '><span>CFC<div style="font-size:12px;color:var(--muted)">' + (cur === 'CFC' ? cl.reste + ' restant(s) après celui-ci' : cl.reste + ' restant(s)') + '</div></span></label>' : '';
+      // Les CFC se posent par Permission depuis la 3.1 ; un RR déjà rattaché à un CFC reste affiché tel quel.
+      const cfcOpt = cur === 'CFC' ? '<label class="pc"><input type="radio" name="rec" data-act="recRef" data-id="CFC" checked><span>CFC<div style="font-size:12px;color:var(--muted)">Ancienne saisie. Les CFC se posent maintenant par Congé / permission.</div></span></label>' : '';
       panel += '<div class="permbox"><div class="lab" style="margin:6px 0 4px">JOUR RÉCUPÉRÉ</div>' + cfcOpt + (opts.length ? opts.map((x) => '<label class="pc"><input type="radio" name="rec" data-act="recRef" data-id="' + esc(x.id) + '"' + (cur === x.id ? ' checked' : '') + '><span>' + esc(credLabel(x)) + '<div style="font-size:12px;color:var(--muted)">' + esc(credSub(x)) + '</div></span></label>').join('') : (cfcOpt ? '' : '<div style="font-size:13px;color:var(--muted);padding:6px 0">Aucun jour à récupérer pour l\'instant.</div>')) +
         (cur ? '<button class="chip" style="height:34px;font-size:13px;margin-top:6px" data-act="recClear">Ne rien rattacher</button>' : '') + '</div>';
     }
@@ -415,7 +456,7 @@
     };
     const row = (t, cls, inner, node) => '<div class="tli' + (cls ? ' ' + cls : '') + '"><div class="tlt">' + t + '</div><div class="tln"><i' + (node ? ' style="' + node + '"' : '') + '></i></div>' + inner + '</div>';
     const all = dayEntries(date, ['activite', 'rdv']), timed = all.filter((e) => toMin(e.debut) !== null), loose = all.filter((e) => toMin(e.debut) === null), rows = [];
-    if (code) rows.push(row(se && toMin(se.debut) !== null ? esc(se.debut) : '', 'st', '<div class="tlc" style="background:' + CATS[code].c + ';color:' + (CATS[code].t === '#FF3B30' ? '#FFFFFF' : CATS[code].t) + ';box-shadow:none"><div class="tlh"><span>' + esc(code === 'A' ? labelOf(date) : CATS[code].n) + '</span></div><div class="tls" style="color:inherit;opacity:.88">' + (se && toMin(se.debut) !== null ? esc(hSpan(se.debut, se.fin)) : 'Toute la journée') + '</div></div>', 'background:' + CATS[code].c + ';border-color:' + CATS[code].c));
+    if (code) rows.push(row(se && toMin(se.debut) !== null ? esc(se.debut) : '', 'st', '<div class="tlc" style="background:' + CATS[code].c + ';color:' + (CATS[code].t === '#FF3B30' ? '#FFFFFF' : CATS[code].t) + ';box-shadow:none"><div class="tlh"><span>' + esc(code === 'A' ? labelOf(date) : nomTxt(date)) + '</span></div><div class="tls" style="color:inherit;opacity:.88">' + (se && toMin(se.debut) !== null ? esc(hSpan(se.debut, se.fin)) : 'Toute la journée') + '</div></div>', 'background:' + CATS[code].c + ';border-color:' + CATS[code].c));
     loose.forEach((e) => rows.push(row('—', '', card(e))));
     // Créneaux libres : seulement entre deux entrées dont on connaît la fin et le début, à partir de 30 minutes.
     let end = null, unknown = false, stop = false;
@@ -429,7 +470,7 @@
     const note = S.entries.get('no-' + date); const noteTxt = note && !note.del ? note.detail : '';
     // Le choix du statut est replié derrière la pastille de la carte du jour : un toucher l'ouvre (pour ce jour seulement).
     const stOpen = S.stOpen === date;
-    const stBtn = '<button class="badge stbtn' + (code ? '' : ' none') + '" style="' + (code ? chipStyle(code) : '') + '" data-act="stToggle" aria-expanded="' + stOpen + '" aria-label="' + (code ? esc(CATS[code].n) + '. Changer le statut du jour' : 'Choisir un statut pour ce jour') + '">' + esc(code ? CATS[code].s + ' · ' + (code === 'A' ? labelOf(date) : shortN(code)) : 'Choisir un statut') + ' <span aria-hidden="true">' + (stOpen ? '▴' : '▾') + '</span></button>';
+    const stBtn = '<button class="badge stbtn' + (code ? '' : ' none') + '" style="' + (code ? chipStyle(code) : '') + '" data-act="stToggle" aria-expanded="' + stOpen + '" aria-label="' + (code ? esc(nomTxt(date)) + '. Changer le statut du jour' : 'Choisir un statut pour ce jour') + '">' + esc(code ? codeTxt(date) + ' · ' + courtTxt(date) : 'Choisir un statut') + ' <span aria-hidden="true">' + (stOpen ? '▴' : '▾') + '</span></button>';
     return hd('<button data-act="backMonth" class="eb">‹ ' + MOIS[m - 1] + ' ' + y + '</button>', fmtLong(date).replace(/^./, (c) => c.toUpperCase()), gear) +
       '<div class="sec"><div class="daycard"><div class="dtile"><span>' + JOURS[AG.dow(y, m, d)].slice(0, 3).toUpperCase() + '</span><b>' + d + '</b></div><div class="dinfo"><b>' + MOIS[m - 1] + ' ' + y + '</b><span>Semaine ' + isoWeek(y, m, d) + '</span></div>' + stBtn + '</div></div>' +
       (hh ? '<div class="banner">Jour férié : ' + esc(hh.nom) + '</div>' : '') +
@@ -453,15 +494,20 @@
     }
     return out;
   };
+  /* Permission sur plusieurs jours : jours décomptés et solde après la saisie, calculés avant d'enregistrer. */
+  function perBilan(P, days) {
+    const over = new Map(days.map((d) => [d, { code: 'C', type: P.type }])), set = permTypes(over)[P.type || 'A'], n = days.filter((d) => set.has(d)).length, v = days.length ? resteType(P.type, +P.to.slice(0, 4), over) : null;
+    return '<br>' + n + ' jour' + (n > 1 ? 's' : '') + ' décompté' + (n > 1 ? 's' : '') + (v === null ? '.' : ', ' + jrs(v) + ' ensuite.' + (v < 0 ? ' <b style="color:#FCA5A5">Le solde est dépassé.</b>' : ''));
+  }
   function viewPer() {
     const P = S.per, days = perDays(P), erase = P.code === '-';
     const chips = permsOn().map((k) => [k, CATS[k].n]).concat(CHIPS.slice(1)).map(([k, n]) => '<button class="chip' + (P.code === k ? ' on' : '') + '" style="' + (P.code === k ? chipStyle(k) : '') + '" data-act="perCode" data-code="' + k + '">' + n + '</button>').join('') +
       '<button class="chip' + (erase ? ' on' : '') + '" style="' + (erase ? 'background:#52525B' : '') + '" data-act="perCode" data-code="-">✕ Effacer</button>';
-    const msg = P.to < P.from ? 'La date de fin est avant la date de début.' : !P.code ? 'Choisis un statut.' : days.length + ' jour' + (days.length > 1 ? 's' : '') + (erase ? ' à effacer' : ' à enregistrer') + (days.length >= 400 ? ' (maximum)' : '') + '.';
+    const msg = P.to < P.from ? 'La date de fin est avant la date de début.' : !P.code ? 'Choisis un statut.' : days.length + ' jour' + (days.length > 1 ? 's' : '') + (erase ? ' à effacer' : ' à enregistrer') + (days.length >= 400 ? ' (maximum)' : '') + '.' + (P.code === 'C' ? perBilan(P, days) : '');
     const ok = P.code && days.length > 0 && P.to >= P.from;
     return '<div class="top" style="padding-bottom:0"><button data-act="cancelPer" style="height:44px;font-size:14px;font-weight:600;color:#8FB0FF">‹ Retour</button><div>' + pill() + '</div></div>' +
       '<div class="sec" style="padding-top:0"><div class="title">Saisir sur plusieurs jours</div></div>' +
-      '<div class="sec"><div class="lab">STATUT</div><div class="chips">' + chips + '</div></div>' +
+      '<div class="sec"><div class="lab">STATUT</div><div class="chips">' + chips + '</div>' + (P.code === 'C' ? cgChoix(P.type, 'perType', +P.from.slice(0, 4)) : '') + '</div>' +
       '<div class="sec"><div class="row2"><div class="field"><label for="p-from">Du</label><input class="inp" type="date" id="p-from" data-p="from" value="' + P.from + '"></div>' +
       '<div class="field"><label for="p-to">Au (inclus)</label><input class="inp" type="date" id="p-to" data-p="to" value="' + P.to + '"></div></div>' +
       '<label style="display:flex;align-items:center;gap:10px;font-size:14px;margin:6px 0 12px;min-height:44px"><input type="checkbox" data-act="perWe" ' + (P.skipWe ? 'checked' : '') + ' style="width:22px;height:22px"> Ne pas toucher les samedis et dimanches</label>' +
@@ -472,7 +518,7 @@
     const P = S.per, days = perDays(P);
     if (!P.code || !days.length) return;
     const code = P.code === '-' ? '' : P.code;
-    for (const d of days) await setStatut(d, code);
+    for (const d of days) await setStatut(d, code, undefined, undefined, code === 'C' ? P.type : '');
     S.date = P.from; S.y = +P.from.slice(0, 4); S.m = +P.from.slice(5, 7); S.view = S.perBack || 'mois'; S.per = null;
     toast(days.length + ' jour' + (days.length > 1 ? 's' : '') + (code ? ' enregistré' : ' effacé') + (days.length > 1 ? 's' : '') + '.');
   }
@@ -493,6 +539,13 @@
       (f.id ? '<div class="sp"></div><button class="btn warn" data-act="delEntry">' + (S.confirmDel ? 'Confirmer la suppression' : 'Supprimer') + '</button>' : '') + '<div class="err" style="margin-top:8px">' + esc(S.err) + '</div></div>';
   }
 
+  /* Reliquat reporté de l'année précédente : calculé, ou saisi à la main (prioritaire).
+     L'année où le solde a été saisi, il est déjà dans ce solde : on propose alors le report vers l'année suivante. */
+  function relField() {
+    const c = cfg(), cy = +todayIso.slice(0, 4), y = c.s !== null && c.sd.slice(0, 4) === String(cy) ? cy + 1 : cy, r = Object.assign({}, c.r), v = r[y]; delete r[y];
+    const auto = AG.soldePerm(Object.assign({}, c, { r }), permTypes().A, y);
+    return '<div class="field"><label for="cf-r">Reliquat de ' + (y - 1) + ' reporté sur ' + y + ' (jours)</label><input class="inp" type="number" inputmode="decimal" step="0.5" id="cf-r" data-act="relSet" data-y="' + y + '" value="' + (v === undefined ? '' : esc(v)) + '" placeholder="' + (auto ? 'Calculé : ' + auto.report : '') + '"><div style="font-size:12px;color:var(--muted);margin-top:4px">' + (v !== undefined && auto ? 'Calculé par l\'appli : ' + auto.report + '. ' : '') + 'Laisse vide pour le transfert automatique, ou saisis le chiffre exact.</div></div>';
+  }
   function viewSettings() {
     const n = S.pending.size;
     return '<div class="top"><button data-act="closeSettings" style="height:44px;font-size:14px;font-weight:600;color:#8FB0FF">‹ Retour</button>' + pill() + '</div>' +
@@ -504,11 +557,12 @@
       '<div class="set"><h3>COULEURS DES STATUTS</h3><div style="font-size:13px;color:var(--muted);margin-bottom:6px">Touche un carré de couleur pour le changer. Les codes et leur signification ne changent pas. Ce choix reste sur ce téléphone.</div>' +
       Object.keys(CATS).map((k) => '<label class="colrow"><i class="pb" style="' + chipStyle(k) + '">' + esc(CATS[k].s) + '</i><span>' + esc(CATS[k].n) + '</span><input type="color" data-act="col" data-code="' + k + '" value="' + CATS[k].c.toLowerCase() + '" aria-label="Couleur de ' + esc(CATS[k].n) + '"></label>').join('') +
       (Object.keys(S.colors).length ? '<button class="btn" style="margin-top:10px" data-act="colReset">Rétablir les couleurs d\'origine</button>' : '') + '</div>' +
-      '<div class="set"><h3>SOLDES (À RÉGLER TOI-MÊME)</h3><div style="font-size:13px;color:var(--muted);margin-bottom:8px">Saisis ce qu\'il te reste aujourd\'hui. L\'appli déduit ensuite tes permissions et tes CFC pris, et ajoute le droit annuel chaque 1er janvier.</div>' +
+      '<div class="set"><h3>SOLDES (À RÉGLER TOI-MÊME)</h3><div style="font-size:13px;color:var(--muted);margin-bottom:8px">Saisis ce qu\'il te reste aujourd\'hui. L\'appli déduit ensuite les jours pris et ajoute le droit annuel chaque 1er janvier. Laisse vide ce que tu n\'as pas : CFC et éloignement ne sont proposés que si leur solde est renseigné.</div>' +
       '<div class="field"><label for="cf-s">Jours de permission restants à prendre</label><input class="inp" type="number" inputmode="decimal" step="0.5" id="cf-s" data-act="cfgSet" data-k="s" value="' + (cfg().s === null ? '' : esc(cfg().s)) + '"></div>' +
-      '<div class="field"><label for="cf-q">Droit annuel de permission (jours)</label><input class="inp" type="number" inputmode="decimal" id="cf-q" data-act="cfgSet" data-k="q" value="' + esc(cfg().q) + '"></div>' +
+      '<div class="field"><label for="cf-q">Droit annuel de permission (jours)</label><input class="inp" type="number" inputmode="decimal" id="cf-q" data-act="cfgSet" data-k="q" value="' + esc(cfg().q) + '"></div>' + relField() +
       '<div class="field"><label for="cf-c">CFC restants à prendre</label><input class="inp" type="number" inputmode="decimal" step="0.5" id="cf-c" data-act="cfgSet" data-k="c" value="' + (cfg().c === null ? '' : esc(cfg().c)) + '"></div>' +
-      (cfg().sd || cfg().cd ? '<div style="font-size:12px;color:var(--muted)">Soldes saisis le ' + dFr(cfg().sd || cfg().cd) + '.</div>' : '') + '</div>' +
+      '<div class="field"><label for="cf-e">Permissions d\'éloignement restantes à prendre</label><input class="inp" type="number" inputmode="decimal" step="0.5" id="cf-e" data-act="cfgSet" data-k="e" value="' + (cfg().e === null ? '' : esc(cfg().e)) + '"></div>' +
+      ([['s', 'sd', 'annuelles'], ['c', 'cd', 'CFC'], ['e', 'ed', 'éloignement']].filter((x) => cfg()[x[0]] !== null && cfg()[x[1]]).map((x, i) => (i ? ', ' : '<div style="font-size:12px;color:var(--muted)">Soldes saisis : ') + x[2] + ' le ' + dFr(cfg()[x[1]])).join('') || '<div>') + '</div></div>' +
       '<div class="set"><h3>TYPES DE PERMANENCE</h3><div style="font-size:13px;color:var(--muted);margin-bottom:8px">Coche ceux que tu veux voir. Un seul coché : le bouton Permanence s\'applique directement.</div>' +
       PERM_TYPES.map((k) => '<label class="pc"><input type="checkbox" data-act="permSet" data-code="' + k + '"' + (permsOn().includes(k) ? ' checked' : '') + '><span>' + esc(k === 'PERM' ? 'Permanence simple (Perm)' : CATS[k].n) + '</span><i class="pb" style="' + chipStyle(k) + '">' + esc(CATS[k].s) + '</i></label>').join('') + '</div>' +
       '<div class="set"><h3>SYNCHRONISATION</h3><div style="font-size:13px;color:var(--muted);margin-bottom:10px">' + (n ? n + ' modification(s) en attente d\'envoi.' : S.sync === 'off' ? 'La dernière synchronisation a échoué' + (S.syncInfo ? ' (' + esc(S.syncInfo) + ')' : '') + '.' : 'Tout est envoyé dans le Sheet.') + '</div>' +
@@ -516,19 +570,19 @@
       '<div class="set"><h3>MOT DE PASSE</h3><div class="field"><input class="inp" id="op" type="password" placeholder="Mot de passe actuel" autocomplete="current-password"></div><div class="field"><input class="inp" id="np2" type="password" placeholder="Nouveau mot de passe (10 caractères minimum)" autocomplete="new-password"></div>' +
       '<button class="btn" data-act="chgPw">Changer le mot de passe</button><div class="err" style="margin-top:8px">' + esc(S.err) + '</div></div>' +
       '<div class="set"><button class="btn pri" data-act="lock">Verrouiller maintenant</button></div>' + (S.bad ? '<div class="sub">' + S.bad + ' ligne(s) illisible(s) ignorée(s).</div>' : '') +
-      '<div class="sub" style="padding-top:14px">Territoire et option sont gardés sur ce téléphone.</div>';
+      '<div class="sub" style="padding-top:14px">Territoire et option sont gardés sur ce téléphone.<br>Agenda, version ' + VERSION + '</div>';
   }
 
   function render() {
     let html;
-    if (S.phase !== 'app') html = viewLock();
+    if (S.phase !== 'app') html = (['signin', 'unlock'].includes(S.phase) ? majBar() : '') + viewLock();
     else if (S.view === 'form') html = '<div class="main">' + viewForm() + '</div>';
     else if (S.view === 'settings') html = '<div class="main">' + viewSettings() + '</div>';
     else if (S.view === 'periode' && S.per) html = '<div class="main">' + viewPer() + '</div>';
     else {
       const v = S.view === 'annee' ? viewYear() : S.view === 'jour' ? viewDay() : S.view === 'compteurs' ? viewCompteurs() : viewMonth();
       const sheet = S.monSel && !['annee', 'jour', 'compteurs'].includes(S.view) ? monthSheet() : '';
-      html = '<div class="main' + (sheet ? ' hasSheet' : '') + '">' + v + '</div>' + sheet + '<div class="tabs">' + [['annee', 'Année'], ['mois', 'Mois'], ['jour', 'Jour'], ['compteurs', 'Compteurs']].map(([k, n]) => '<button class="' + (S.view === k ? 'on' : '') + '" data-act="tab" data-v="' + k + '">' + n + '</button>').join('') + '</div>';
+      html = '<div class="main' + (sheet ? ' hasSheet' : '') + '">' + majBar() + v + '</div>' + sheet + '<div class="tabs">' + [['annee', 'Année'], ['mois', 'Mois'], ['jour', 'Jour'], ['compteurs', 'Compteurs']].map(([k, n]) => '<button class="' + (S.view === k ? 'on' : '') + '" data-act="tab" data-v="' + k + '">' + n + '</button>').join('') + '</div>';
     }
     const ids = ['pw', 'pw1', 'pw2', 'rc', 'op', 'np2'], sig = S.phase + '|' + S.view, saved = {};
     if (sig === S._sig) ids.forEach((id) => { const el = document.getElementById(id); if (el && el.value) saved[id] = el.value; });
@@ -583,8 +637,11 @@
     if (a === 'col') { const m = Object.assign({}, S.colors); m[el.dataset.code] = el.value; applyColors(m); await kvSet('colors', S.colors); S.keepScroll = true; render(); }
     if (a === 'loc') { S.local = el.checked; await kvSet('local', el.checked); render(); }
     if (el.dataset && el.dataset.p && S.per) { S.per[el.dataset.p] = el.value; if (el.dataset.p === 'from' && S.per.to < el.value) S.per.to = el.value; S.keepScroll = true; render(); }
-    if (a === 'cfgSet') { const k = el.dataset.k, v = el.value === '' ? null : +el.value; const p = {}; p[k] = v; if (k === 's') p.sd = todayIso; if (k === 'c') p.cd = todayIso; await saveCfg(p); S.keepScroll = true; render(); }
+    if (a === 'cfgSet') { const k = el.dataset.k, v = el.value === '' ? null : +el.value; const p = {}; p[k] = v; if (k === 's') p.sd = todayIso; if (k === 'c') p.cd = todayIso; if (k === 'e') p.ed = todayIso; await saveCfg(p); S.keepScroll = true; render(); }
+    if (a === 'relSet') { const r = Object.assign({}, cfg().r); if (el.value === '') delete r[el.dataset.y]; else r[el.dataset.y] = +el.value; await saveCfg({ r }); S.keepScroll = true; render(); }
     if (a === 'recRef') { const e = statutEntry(S.date); if (e) { S.keepScroll = true; await saveEntry(Object.assign({}, e, { type: el.dataset.id })); render(); } }
+    if (a === 'cgType') { const e = statutEntry(S.date); if (e) { S.keepScroll = true; await saveEntry(Object.assign({}, e, { type: el.dataset.id })); render(); } }
+    if (a === 'perType' && S.per) { S.per.type = el.dataset.id; S.keepScroll = true; render(); }
     if (a === 'permType') { const k = el.dataset.code; S.keepScroll = true; if (el.checked) await setStatut(S.date, k); else await setStatut(S.date, ''); S.permOpen = S.date; render(); }
     if (a === 'permSet') { const k = el.dataset.code, cur = permsOn(); await savePerms(el.checked ? PERM_TYPES.filter((x) => cur.includes(x) || x === k) : cur.filter((x) => x !== k)); S.keepScroll = true; render(); }
     if (el.dataset && el.dataset.h) { const e = statutEntry(S.date); if (e) { const n = Object.assign({}, e); n[el.dataset.h] = el.value; await saveEntry(n); S.keepScroll = true; render(); } }
@@ -630,7 +687,7 @@
       }
       else if (a === 'recClear') { const e = statutEntry(S.date); if (e) { S.keepScroll = true; await saveEntry(Object.assign({}, e, { type: '' })); render(); } }
       else if (a === 'preset') { const e = statutEntry(S.date), p = (PRESETS[e && e.statut] || [])[+b.dataset.i]; if (e && p) { S.keepScroll = true; await saveEntry(Object.assign({}, e, { debut: p[1], fin: p[2] })); render(); } }
-      else if (a === 'openPer') { S.per = { from: S.date, to: S.date, code: '', skipWe: false }; S.perBack = S.view; S.view = 'periode'; render(); }
+      else if (a === 'openPer') { S.per = { from: S.date, to: S.date, code: '', type: '', skipWe: false }; S.perBack = S.view; S.view = 'periode'; render(); }
       else if (a === 'perCode') { S.per.code = b.dataset.code; S.keepScroll = true; render(); }
       else if (a === 'cancelPer') { S.view = S.perBack || 'mois'; S.per = null; render(); }
       else if (a === 'applyPer') await applyPer();
@@ -642,6 +699,7 @@
       else if (a === 'delEntry') {
         if (!S.confirmDel) { S.confirmDel = true; render(); } else { const e = S.entries.get(S.form.id); await saveEntry(Object.assign({}, e, { del: true })); S.view = 'jour'; S.form = null; S.confirmDel = false; render(); }
       }
+      else if (a === 'majGo') { if (!majClic) appliquerMaj(); }
       else if (a === 'syncNow') scheduleSync(0);
       else if (a === 'reauth') { try { await googleSignIn(); S.sync = 'idle'; scheduleSync(0); } catch (e) { toast('Connexion Google impossible (réseau ou annulée).'); } }
       else if (a === 'lock') lock();
@@ -697,10 +755,38 @@
     await Promise.all(jobs); render();
   }
 
+  /* ---------- Mise à jour ----------
+     La nouvelle version se télécharge en silence (sw.js) et ne s'applique qu'au clic sur « Mettre à jour ». */
+  let majReg = null, majClic = false;
+  const majBar = () => S.maj ? '<div class="majbar" role="status"><span>Une nouvelle version est prête.</span><button data-act="majGo">' + (majClic ? 'Un instant…' : 'Mettre à jour') + '</button></div>' : '';
+  async function surveillerMaj() {
+    const sw = navigator.serviceWorker;
+    sw.addEventListener('controllerchange', () => { if (majClic) location.reload(); });
+    const r = majReg = await sw.register('sw.js', { updateViaCache: 'none' });
+    const voir = () => {
+      if (!r.waiting || !sw.controller) return;
+      const w = r.waiting, ch = new MessageChannel();
+      ch.port1.onmessage = (ev) => {
+        if (ev.data === VERSION) { w.postMessage('appliquer'); return; } // page déjà à jour : rien à demander
+        S.maj = true; const f = document.activeElement;
+        if (!['form', 'settings', 'periode'].includes(S.view) && !(f && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName))) { S.keepScroll = true; render(); }
+      };
+      w.postMessage('version', [ch.port2]);
+    };
+    voir();
+    r.addEventListener('updatefound', () => { const n = r.installing; if (n) n.addEventListener('statechange', () => { if (n.state === 'installed') voir(); }); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
+  }
+  function appliquerMaj() {
+    majClic = true; render();
+    if (majReg && majReg.waiting) majReg.waiting.postMessage('appliquer');
+    setTimeout(() => location.reload(), 5000); // au cas où le téléphone ne signale pas le changement
+  }
+
   /* ---------- Démarrage ---------- */
   async function boot() {
     render();
-    if ('serviceWorker' in navigator && !DEMO && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator && !DEMO && location.protocol !== 'file:') surveillerMaj().catch(() => {});
     DB = await openDb();
     const rows = await P(store('rows', 'readonly').getAll()); rows.forEach((r) => S.rows.set(r.id, r.row));
     (await kvGet('pending') || []).forEach((id) => S.pending.add(id));

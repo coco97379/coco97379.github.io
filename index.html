@@ -258,6 +258,8 @@ body::before { content:''; position:fixed; top:0; left:0; right:0; height:env(sa
 .colrow { display:flex; align-items:center; gap:12px; min-height:48px; font-size:15px; } .colrow span { flex:1; min-width:0; overflow-wrap:anywhere; } .colrow .pb { flex:none; }
 .colrow input[type=color] { flex:none; width:46px; height:34px; padding:0; border:0; border-radius:10px; background:none; cursor:pointer; -webkit-appearance:none; appearance:none; overflow:hidden; box-shadow:inset 0 0 0 1px #52525B; }
 .colrow input[type=color]::-webkit-color-swatch-wrapper { padding:0; } .colrow input[type=color]::-webkit-color-swatch { border:0; border-radius:10px; }
+/* Mise à jour prête (3.1) */
+.majbar { flex:none; display:flex; align-items:center; gap:12px; margin:10px 16px 8px; padding:10px 12px 10px 14px; background:#1E1B4B; color:#E0E7FF; border-radius:14px; font-size:14px; position:relative; z-index:2; } .majbar span { flex:1; min-width:0; } .majbar button { flex:none; min-height:44px; padding:0 14px; border-radius:12px; background:var(--blue); color:#fff; font-size:14px; font-weight:700; }
 </style>
 </head>
 <body>

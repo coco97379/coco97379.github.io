@@ -82,10 +82,10 @@
     Object.keys(c.hol).sort().forEach((iso) => {
       const h = c.hol[iso]; if (!iso.startsWith(pre) || !h.legal || iso < start || iso >= c.today) return;
       const code = c.st(iso), mon = AG.mondayOf(iso), dow = (AG.parseIso(iso).getUTCDay() + 6) % 7;
-      let nC = 0, nROther = 0;
-      for (let i = 0; i < 7; i++) { const d = AG.isoOf(AG.addDays(AG.parseIso(mon), i)), cd = c.st(d); if (cd === 'C') nC++; if (cd === 'R' && d !== iso) nROther++; }
+      let nC = 0, nM = 0, nROther = 0;
+      for (let i = 0; i < 7; i++) { const d = AG.isoOf(AG.addDays(AG.parseIso(mon), i)), cd = c.st(d); if (cd === 'C') nC++; if (cd === 'M') nM++; if (cd === 'R' && d !== iso) nROther++; }
       let auto = '';
-      if (code === 'C') auto = 'conge'; else if (dow >= 5 && nC > 0) auto = 'weekend'; else if (code === 'R' && nROther >= 2) auto = 'repos';
+      if (code === 'C') auto = 'conge'; else if (code === 'M') auto = 'maladie'; else if (dow >= 5 && nC > 0) auto = 'weekend'; else if (dow >= 5 && nM > 0) auto = 'maladie'; else if (code === 'R' && nROther >= 2) auto = 'repos';
       const how = code || (c.act(iso) ? 'ACT' : 'BLANC');
       out.push({ id: 'F:' + iso, g: 'F', iso, nom: h.nom, how, auto });
     });
@@ -96,7 +96,7 @@
       if (+th.slice(0, 4) > y) break; if (+th.slice(0, 4) < y || mon < start) continue;
       const sun = AG.isoOf(AG.addDays(AG.parseIso(mon), 6)); if (sun >= c.today) continue;
       let any = false, conge = false, nR = 0;
-      for (let i = 0; i < 7; i++) { const code = c.st(AG.isoOf(AG.addDays(AG.parseIso(mon), i))); if (code) any = true; if (code === 'C') conge = true; if (code === 'R') nR++; }
+      for (let i = 0; i < 7; i++) { const code = c.st(AG.isoOf(AG.addDays(AG.parseIso(mon), i))); if (code) any = true; if (code === 'C' || code === 'M') conge = true; if (code === 'R') nR++; }
       if (!any || conge) continue;
       for (let k = 1; k <= Math.max(0, 2 - nR); k++) out.push({ id: 'H:' + mon + ':' + k, g: 'H', iso: mon, k, wk: AG.isoWeekNo(mon) });
     }
@@ -111,27 +111,43 @@
   };
 
   /* Jours de permission réellement décomptés : dans une suite de jours de congé consécutifs,
-     chaque période de 7 jours contient 2 jours de repos (les 5 premiers comptent, les 2 suivants non). */
-  AG.congeCounted = (dates, isHol) => {
-    const sorted = Array.from(new Set(dates)).sort(), out = new Set(); let prev = null, idx = 0;
-    sorted.forEach((iso) => {
-      const cont = prev && AG.isoOf(AG.addDays(AG.parseIso(prev), 1)) === iso;
-      idx = cont ? idx + 1 : 0; prev = iso;
-      if (idx % 7 < 5 && !(isHol && isHol(iso))) out.add(iso);
+     chaque période de 7 jours contient 2 jours de repos (les 5 premiers comptent, les 2 suivants non).
+     pont = jours d'arrêt maladie : au milieu d'une permission ils ne coupent pas la suite, mais ne sont pas décomptés. */
+  AG.congeCounted = (dates, isHol, pont) => {
+    const conge = new Set(dates), out = new Set(); let prev = null, idx = -1;
+    Array.from(new Set([...conge, ...(pont || [])])).sort().forEach((iso) => {
+      if (!prev || AG.isoOf(AG.addDays(AG.parseIso(prev), 1)) !== iso) idx = -1;
+      prev = iso;
+      if (idx < 0 && !conge.has(iso)) return; // maladie avant la permission : la suite n'a pas commencé
+      idx++;
+      if (conge.has(iso) && idx % 7 < 5 && !(isHol && isHol(iso))) out.add(iso);
     });
     return out;
   };
+  /* Jours décomptés par type de permission : A (annuelle), CFC, ELO (éloignement).
+     liste = [{date, type}] ; la règle des 5 jours sur 7 s'applique à la suite entière, même si les types se mélangent. */
+  AG.permTypes = (liste, isHol, maladies) => {
+    const out = { A: new Set(), CFC: new Set(), ELO: new Set() }, typ = new Map(liste.map((x) => [x.date, x.type]));
+    AG.congeCounted(typ.keys(), isHol, maladies).forEach((iso) => { const k = typ.get(iso); out[k === 'CFC' || k === 'ELO' ? k : 'A'].add(iso); });
+    return out;
+  };
 
-  /* Solde de permission : s = solde saisi à la date sd ; q = droit annuel ajouté chaque 1er janvier ;
+  /* Solde de permission annuelle : s = solde saisi à la date sd ; q = droit annuel ajouté chaque 1er janvier ;
+     r = reliquats saisis à la main, par année (prioritaires sur le report calculé, sauf l'année où s a été saisi) ;
      counted = Set des jours décomptés. Retourne le détail pour l'année y (ou null). */
   AG.soldePerm = (cfg, counted, y) => {
-    if (cfg.s === null || cfg.s === undefined || cfg.s === '' || !cfg.sd) return null;
-    const y0 = +cfg.sd.slice(0, 4); if (y < y0) return null;
-    const takenIn = (yr) => { let n = 0; counted.forEach((iso) => { if (+iso.slice(0, 4) === yr && iso > cfg.sd) n++; }); return n; };
-    let run = +cfg.s, prevEnd = +cfg.s, pris = 0;
-    for (let yr = y0; yr <= y; yr++) { if (yr > y0) run += (+cfg.q || 0); pris = takenIn(yr); prevEnd = run; run -= pris; }
-    const first = y === y0;
-    return { base: first, report: first ? +cfg.s : prevEnd - (y > y0 ? (+cfg.q || 0) : 0), droits: first ? 0 : (+cfg.q || 0), pris, reste: run };
+    const vide = (v) => v === null || v === undefined || v === '', rel = cfg.r || {};
+    const ys = vide(cfg.s) || !cfg.sd ? Infinity : +cfg.sd.slice(0, 4);
+    const y0 = Math.min(ys, ...Object.keys(rel).filter((k) => !vide(rel[k])).map(Number));
+    if (!isFinite(y0) || y < y0) return null;
+    let out = null;
+    for (let yr = y0; yr <= y; yr++) {
+      const base = yr === ys, saisi = !base && !vide(rel[yr]);
+      const report = base ? +cfg.s : saisi ? +rel[yr] : out.reste, droits = base ? 0 : (+cfg.q || 0);
+      let pris = 0; counted.forEach((iso) => { if (+iso.slice(0, 4) === yr && (!base || iso > cfg.sd)) pris++; });
+      out = { base, saisi, report, droits, pris, reste: report + droits - pris };
+    }
+    return out;
   };
 
   /* ---------- Outils base64 / aléatoire ---------- */
