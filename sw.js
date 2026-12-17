@@ -3,19 +3,21 @@
 const VERSION = '3.1';
 const CACHE = 'agenda-v' + VERSION;
 const FILES = ['./', 'index.html', 'app.js', 'lib.js', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'dmsans.woff', 'icon-512.png'];
+const FACULTATIFS = ['icon-192.png', 'dmsans.woff', 'icon-512.png']; // absents, ils ne bloquent pas l'installation
 const abs = (f) => new URL(f, self.registration.scope).href;
 
 // Télécharge toute la version sans passer par les copies intermédiaires. Si un fichier manque ou date d'avant, rien n'est installé : nouvel essai plus tard.
 async function telecharger() {
   const res = await Promise.all(FILES.map(async (f) => {
     const r = await fetch(abs(f) + '?v=' + VERSION, { cache: 'reload' });
+    if (!r.ok && FACULTATIFS.includes(f)) { await r.blob(); return null; }
     if (!r.ok) throw new Error(f + ' : ' + r.status);
     const corps = await r.blob(); // lu tout de suite : sinon les téléchargements ouverts bloquent les suivants
     if (f === 'app.js' && !(await corps.text()).includes("VERSION = '" + VERSION + "'")) throw new Error('app.js pas encore à jour');
     return [f, new Response(corps, { headers: { 'Content-Type': r.headers.get('Content-Type') || '' } })];
   }));
   const c = await caches.open(CACHE);
-  await Promise.all(res.map(([f, r]) => c.put(abs(f), r)));
+  await Promise.all(res.filter(Boolean).map(([f, r]) => c.put(abs(f), r)));
 }
 self.addEventListener('install', (e) => e.waitUntil(telecharger()));
 // La nouvelle version attend le clic de l'utilisateur : jamais de rechargement pendant une saisie.
