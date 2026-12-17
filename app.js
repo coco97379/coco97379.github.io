@@ -5,7 +5,7 @@
   const Q = new URLSearchParams(location.search);
   const DEMO = Q.get('demo') === '1';
   const LOCK_MS = 5 * 60 * 1000;
-  const VERSION = '3.1'; // à changer en même temps que VERSION dans sw.js
+  const VERSION = '3.2'; // à changer en même temps que VERSION dans sw.js
 
   const CATS = {
     C: { c: '#DC2626', t: '#fff', l: 'P', s: 'P', n: 'Congé / permission' }, R: { c: '#16A34A', t: '#fff', l: 'R', s: 'R', n: 'Repos hebdomadaire' },
@@ -273,10 +273,10 @@
   const isLegalHol = (iso) => { const h = holidays(+iso.slice(0, 4))[iso]; return !!(h && h.legal); };
   /* Jours de permission décomptés par type. over (Map date -> {code, type}) simule une saisie avant de l'enregistrer. */
   const permTypes = (over) => {
-    const cg = [], mal = [], add = (date, code, type) => { if (code === 'C') cg.push({ date, type }); else if (code === 'M') mal.push(date); };
+    const cg = [], add = (date, code, type) => { if (code === 'C') cg.push({ date, type }); };
     S.entries.forEach((e) => { if (e.kind === 'statut' && !e.del && !(over && over.has(e.date))) add(e.date, e.statut, e.type); });
     if (over) over.forEach((v, d) => add(d, v.code, v.type));
-    return AG.permTypes(cg, isLegalHol, mal);
+    return AG.permTypes(cg, isLegalHol);
   };
   const congeSet = () => { const p = permTypes(); return new Set([...p.A, ...p.CFC, ...p.ELO]); };
   const cfg = () => { let o = {}; try { o = JSON.parse((S.meta && S.meta.cfg) || '{}'); } catch (e) { o = {}; } return Object.assign({ q: 45, s: null, sd: '', c: null, cd: '', e: null, ed: '', r: {} }, o); };
@@ -338,7 +338,7 @@
     const gl = groupsOf((g) => ms.some((o) => o[g[0]])).map((g) => '<div class="dl"><i style="background:' + g[3] + ';border-radius:3px"></i><span>' + g[1] + ' (' + g[2].map((k) => CATS[k].s).join(', ') + ')</span><b>' + ms.reduce((t, o) => t + o[g[0]], 0) + ' j</b></div>').join('');
     return '<div class="sec"><div class="card" style="padding:14px 16px"><div class="lab">RÉPARTITION DES STATUTS ' + y + '</div><div class="donutrow"><svg class="donut" viewBox="0 0 120 120" role="img" aria-label="Répartition de ' + total + ' jours par statut, détaillée dans la liste"><circle cx="60" cy="60" r="40" fill="none" stroke="#2C2C2E" stroke-width="16"/>' + segs + '<text class="rn" x="60" y="62" font-size="24">' + total + '</text><text class="rl" x="60" y="77">jours</text></svg><div class="dleg">' + leg + '</div></div></div></div>' +
       '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">PAR MOIS (JOURS)</div><div class="hist">' + cols + '</div><div style="margin-top:10px">' + gl + '</div></div>' +
-      '<div class="sub" style="padding:8px 0 0">Mêmes chiffres que l\'onglet Compteurs : jours ayant un statut saisi. Permission : jours décomptés (5 sur 7 consécutifs).</div></div>';
+      '<div class="sub" style="padding:8px 0 0">Mêmes chiffres que l\'onglet Compteurs : jours ayant un statut saisi. Permission : jours décomptés (lundi au vendredi, hors fériés).</div></div>';
   }
   function viewCompteurs() {
     const y = S.cy, { cnt, worked } = stats(y), po = ['PAM', 'A', 'OPJ', 'PERM'], totalP = po.reduce((t, k) => t + cnt[k], 0);
@@ -359,7 +359,7 @@
     return head + soldesCard(y) +
       '<div class="sec tiles">' + tile(cnt.RR, 'RR pris') + tile(worked.length, 'Fériés travaillés') + tile(restants, 'À récupérer', '#8FB0FF') + '</div>' +
       '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">PERMANENCES</div>' + barsOf(po) + '<div class="sub" style="padding:6px 0 0">' + totalP + ' jours de permanence</div></div></div>' +
-      '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">AUTRES STATUTS</div>' + barsOf(['C', 'RR', 'R', 'RPC', 'F', 'M']) + '<div class="sub" style="padding:6px 0 0">Permission : sur 7 jours consécutifs, seuls 5 sont décomptés (les 2 autres sont des repos hebdomadaires). Les CFC et l\'éloignement sont compris dans ce total. Arrêt maladie : tous les jours comptent, sans toucher aux permissions.</div></div></div>' +
+      '<div class="sec" style="padding-top:10px"><div class="card" style="padding:14px 16px"><div class="lab">AUTRES STATUTS</div>' + barsOf(['C', 'RR', 'R', 'RPC', 'F', 'M']) + '<div class="sub" style="padding:6px 0 0">Permission : jours décomptés du lundi au vendredi, hors jours fériés. Les CFC et l\'éloignement sont compris dans ce total. Arrêt maladie : tous les jours comptent, sans toucher aux permissions.</div></div></div>' +
       '<div class="sec"><div class="card" style="padding:14px 16px"><div class="lab">JOURS À RÉCUPÉRER (' + esc(S.territoire).toUpperCase() + ')</div>' + wl + '</div>' +
       '<div class="sub" style="padding:8px 0 0">Pour utiliser un jour : mets un RR sur la date, puis choisis le jour récupéré. Repos hebdomadaires : comptés pour les semaines terminées depuis le ' + dFr(AG.REC_START) + ', sans congé ni arrêt maladie, avec moins de 2 R.</div></div>';
   }

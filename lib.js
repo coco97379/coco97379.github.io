@@ -110,25 +110,15 @@
     return out;
   };
 
-  /* Jours de permission réellement décomptés : dans une suite de jours de congé consécutifs,
-     chaque période de 7 jours contient 2 jours de repos (les 5 premiers comptent, les 2 suivants non).
-     pont = jours d'arrêt maladie : au milieu d'une permission ils ne coupent pas la suite, mais ne sont pas décomptés. */
-  AG.congeCounted = (dates, isHol, pont) => {
-    const conge = new Set(dates), out = new Set(); let prev = null, idx = -1;
-    Array.from(new Set([...conge, ...(pont || [])])).sort().forEach((iso) => {
-      if (!prev || AG.isoOf(AG.addDays(AG.parseIso(prev), 1)) !== iso) idx = -1;
-      prev = iso;
-      if (idx < 0 && !conge.has(iso)) return; // maladie avant la permission : la suite n'a pas commencé
-      idx++;
-      if (conge.has(iso) && idx % 7 < 5 && !(isHol && isHol(iso))) out.add(iso);
-    });
-    return out;
-  };
-  /* Jours décomptés par type de permission : A (annuelle), CFC, ELO (éloignement).
-     liste = [{date, type}] ; la règle des 5 jours sur 7 s'applique à la suite entière, même si les types se mélangent. */
-  AG.permTypes = (liste, isHol, maladies) => {
+  /* Jours de permission réellement décomptés : du lundi au vendredi, hors jours fériés légaux
+     (règle de l'unité, confirmée par Corentin le 16/12/2026). Samedis et dimanches ne comptent jamais. */
+  AG.congeCounted = (dates, isHol) => new Set(Array.from(new Set(dates)).sort().filter((iso) => {
+    const j = AG.parseIso(iso).getUTCDay(); return j !== 0 && j !== 6 && !(isHol && isHol(iso));
+  }));
+  /* Jours décomptés par type de permission : A (annuelle), CFC, ELO (éloignement). liste = [{date, type}] ; même règle pour les trois. */
+  AG.permTypes = (liste, isHol) => {
     const out = { A: new Set(), CFC: new Set(), ELO: new Set() }, typ = new Map(liste.map((x) => [x.date, x.type]));
-    AG.congeCounted(typ.keys(), isHol, maladies).forEach((iso) => { const k = typ.get(iso); out[k === 'CFC' || k === 'ELO' ? k : 'A'].add(iso); });
+    AG.congeCounted(typ.keys(), isHol).forEach((iso) => { const k = typ.get(iso); out[k === 'CFC' || k === 'ELO' ? k : 'A'].add(iso); });
     return out;
   };
 
