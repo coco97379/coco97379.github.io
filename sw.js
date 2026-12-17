@@ -1,6 +1,6 @@
 // Service worker : copie hors connexion de l'application et mises à jour avec accord. Aucune donnée personnelle ici.
 // À chaque livraison : changer VERSION ici ET dans app.js, et ajouter tout nouveau fichier à FILES.
-const VERSION = '3.2';
+const VERSION = '3.3';
 const CACHE = 'agenda-v' + VERSION;
 const FILES = ['./', 'index.html', 'app.js', 'lib.js', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'dmsans.woff', 'icon-512.png'];
 const FACULTATIFS = ['icon-192.png', 'dmsans.woff', 'icon-512.png']; // absents, ils ne bloquent pas l'installation

@@ -66,7 +66,7 @@
   };
 
 
-  /* ---------- Jours à récupérer (fériés travaillés, Sainte-Geneviève, repos hebdomadaires non pris) ---------- */
+  /* ---------- Jours à récupérer (fériés travaillés, repos hebdomadaires non pris) ---------- */
   const PERM_CODES = ['PAM', 'A', 'OPJ', 'PERM', 'P'];
   AG.REC_START = '2026-11-23';
   AG.parseIso = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
@@ -89,7 +89,6 @@
       const how = code || (c.act(iso) ? 'ACT' : 'BLANC');
       out.push({ id: 'F:' + iso, g: 'F', iso, nom: h.nom, how, auto });
     });
-    const gen = AG.iso(y, 1, 3); if (gen >= start) out.push({ id: 'G:' + y, g: 'G', iso: gen });
     let mon = AG.mondayOf(AG.iso(y, 1, 1));
     for (let guard = 0; guard < 60; guard++, mon = AG.isoOf(AG.addDays(AG.parseIso(mon), 7))) {
       const th = AG.isoOf(AG.addDays(AG.parseIso(mon), 3));
@@ -103,7 +102,7 @@
     const have = new Set(out.map((x) => x.id));
     Object.keys(c.refs).forEach((id) => {
       if (have.has(id)) return; const p = id.split(':'); let yy = 0;
-      if (p[0] === 'F') yy = +p[1].slice(0, 4); else if (p[0] === 'G') yy = +p[1]; else if (p[0] === 'H') yy = +AG.isoOf(AG.addDays(AG.parseIso(p[1]), 3)).slice(0, 4);
+      if (p[0] === 'F') yy = +p[1].slice(0, 4); else if (p[0] === 'H') yy = +AG.isoOf(AG.addDays(AG.parseIso(p[1]), 3)).slice(0, 4);
       if (yy === y) out.push({ id, g: p[0], iso: p[1].length > 4 ? p[1] : '', k: +p[2] || 0, orphan: true });
     });
     out.forEach((x) => { x.used = x.auto ? x.iso : (c.refs[x.id] || ''); });
@@ -115,12 +114,17 @@
   AG.congeCounted = (dates, isHol) => new Set(Array.from(new Set(dates)).sort().filter((iso) => {
     const j = AG.parseIso(iso).getUTCDay(); return j !== 0 && j !== 6 && !(isHol && isHol(iso));
   }));
-  /* Jours décomptés par type de permission : A (annuelle), CFC, ELO (éloignement). liste = [{date, type}] ; même règle pour les trois. */
+  /* Jours décomptés par type de permission : A (annuelle), CFC, ELO (éloignement), même règle pour les trois ;
+     GEN (Sainte-Geneviève) : chaque jour posé compte. liste = [{date, type}]. */
   AG.permTypes = (liste, isHol) => {
-    const out = { A: new Set(), CFC: new Set(), ELO: new Set() }, typ = new Map(liste.map((x) => [x.date, x.type]));
-    AG.congeCounted(typ.keys(), isHol).forEach((iso) => { const k = typ.get(iso); out[k === 'CFC' || k === 'ELO' ? k : 'A'].add(iso); });
+    const out = { A: new Set(), CFC: new Set(), ELO: new Set(), GEN: new Set() }, typ = new Map(liste.map((x) => [x.date, x.type]));
+    AG.congeCounted(typ.keys(), isHol).forEach((iso) => { const k = typ.get(iso); if (k !== 'GEN') out[k === 'CFC' || k === 'ELO' ? k : 'A'].add(iso); });
+    typ.forEach((k, iso) => { if (k === 'GEN') out.GEN.add(iso); });
     return out;
   };
+
+  /* Sainte-Geneviève : 1 jour crédité chaque année, à poser du 1er janvier au 1er décembre inclus, à part des 45 jours. */
+  AG.genOuverte = (iso) => iso.slice(5) <= '12-01';
 
   /* Solde de permission annuelle : s = solde saisi à la date sd ; q = droit annuel ajouté chaque 1er janvier ;
      r = reliquats saisis à la main, par année (prioritaires sur le report calculé, sauf l'année où s a été saisi) ;
